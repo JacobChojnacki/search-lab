@@ -57,7 +57,7 @@ def generate_nn_solution(distances):
 
 # ------------------ distance calculation for path ------------------ #
 
-def calculate_distance(solution: List[int], distance_matrix: List[List[int]]) -> int:
+def calculate_distance(solution: List[int], distance_matrix: np.array) -> int:
     """Calculate the total distance of a TSP solution."""
     n = len(solution)
     distance = distance_matrix[solution[-1]][solution[0]]  # distance from last to first city

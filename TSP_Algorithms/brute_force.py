@@ -1,6 +1,7 @@
 import itertools
 from TSP_Algorithms.helper_functions import timer
 
+@timer
 def brute_force(distances):
     '''
     A brute force solution is a solution that tries all possible permutations of the cities

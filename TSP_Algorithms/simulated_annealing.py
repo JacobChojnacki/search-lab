@@ -5,7 +5,7 @@ from typing import List
 
 # ------------------ Simulated Annealing (SA) basic ------------------ #
 @timer
-def TSP_SA(distance_matrix, sample_solution, time):
+def TSP_SA_Book(distance_matrix, sample_solution, time):
     """
     Random Search algorithm for the Travelling Salesman Problem
     args: 
@@ -36,7 +36,7 @@ def TSP_SA(distance_matrix, sample_solution, time):
 
 # ------------------ Simulated Annealing (SA) fine-tuned ------------------ #
 @timer
-def TSP_SA_FT_2(distance_matrix: List[List[int]], sample_solution: List[int], initial_temperature: float, cooling_factor: float = 0.95, stopping_temperature: float = 0.01, num_iterations_per_temp: int = 1000, max_iterations: int = 100000):
+def TSP_SA_FT(distance_matrix: List[List[int]], sample_solution: List[int], initial_temperature: float, cooling_factor: float = 0.95, stopping_temperature: float = 0.01, num_iterations_per_temp: int = 1000, max_iterations: int = 100000):
     """
     Simulated Annealing algorithm for the Travelling Salesman Problem
     args:
@@ -84,14 +84,14 @@ def TSP_SA_FT_2(distance_matrix: List[List[int]], sample_solution: List[int], in
             iterations += 1
             if iterations >= max_iterations:
                 break
-                
+               
         temperature *= cooling_factor
     
     return final_solution, final_distance
 
 # ------------------ Simulated Annealing (SA) fine-tuned (worse version) ------------------ #
 @timer
-def TSP_SA_FT(distance_matrix, sample_solution, initial_temperature, cooling_factor=0.95, stopping_temperature=0.01):
+def TSP_SA(distance_matrix, sample_solution, initial_temperature, cooling_factor=0.95, stopping_temperature=0.01,  max_iterations: int = 100000):
     """
     Simulated Annealing algorithm for the Travelling Salesman Problem
     args:
@@ -108,10 +108,11 @@ def TSP_SA_FT(distance_matrix, sample_solution, initial_temperature, cooling_fac
     current_distance = calculate_distance(current_solution, distance_matrix)
     final_solution = current_solution.copy()
     final_distance = current_distance
+    iterations = 0
     
     temperature = initial_temperature
     
-    while temperature > stopping_temperature:
+    while temperature > stopping_temperature and max_iterations > iterations and temperature > 0:
         neighbour_1 = np.random.randint(len(current_solution))
         neighbour_2 = np.random.randint(len(current_solution))
         
@@ -131,6 +132,8 @@ def TSP_SA_FT(distance_matrix, sample_solution, initial_temperature, cooling_fac
         if current_distance < final_distance:
             final_solution = current_solution.copy()
             final_distance = current_distance
+        
+        iterations += 1
         
         temperature *= cooling_factor
     
