@@ -1,11 +1,11 @@
 from typing import List
-from TSP_Algorithms.helper_functions import calculate_distance
+from TSP_Algorithms.helper_functions import calculate_distance, timer
 import numpy as np
 import math
 
 # ------------------ Random Search (RS) basic ------------------ #
 
-
+@timer
 def TSP_RS(distance_matrix: List[List[int]], sample_solution: List[int], num_iterations: int):
     """
     Random Search algorithm for the Travelling Salesman Problem (TSP) randomly swaps two cities in the solution
@@ -40,6 +40,7 @@ def TSP_RS(distance_matrix: List[List[int]], sample_solution: List[int], num_ite
 
 # ------------------ Random Search (RS) with 2-opt ------------------ #
 
+@timer
 def TSP_RS_2_opt(distance_matrix: List[List[int]], sample_solution: List[int], num_iterations: int):
     """
     Random Search algorithm for the Travelling Salesman Problem using 2-opt (reverse) operator

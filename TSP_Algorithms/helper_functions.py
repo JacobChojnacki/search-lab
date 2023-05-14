@@ -1,6 +1,8 @@
 import numpy as np
 import random
 from typing import List, Tuple
+import time
+from functools import wraps
 
 # ------------------ Distance Matrix ------------------ #
 
@@ -62,3 +64,21 @@ def calculate_distance(solution: List[int], distance_matrix: List[List[int]]) ->
     for i in range(n - 1):
         distance += distance_matrix[solution[i]][solution[i+1]]
     return distance
+
+# ------------------ Timer Function --------------------------------- #
+def timer(func):
+    """
+    A decorator which calculates how long a function took to run.
+    Args:
+        func: any function
+    """
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        t_start = time.time()
+        
+        result = func(*args, **kwargs)
+        
+        t_total = time.time() - t_start
+        
+        return result, t_total
+    return wrapper

@@ -1,4 +1,5 @@
 import itertools
+from TSP_Algorithms.helper_functions import timer
 
 def brute_force(distances):
     '''

@@ -1,10 +1,10 @@
-from TSP_Algorithms.helper_functions import calculate_distance
+from TSP_Algorithms.helper_functions import calculate_distance, timer
 import numpy as np
 import math
 from typing import List
 
 # ------------------ Simulated Annealing (SA) basic ------------------ #
-
+@timer
 def TSP_SA(distance_matrix, sample_solution, time):
     """
     Random Search algorithm for the Travelling Salesman Problem
@@ -35,7 +35,7 @@ def TSP_SA(distance_matrix, sample_solution, time):
     return [final_solution, min(distance1, distance2)]
 
 # ------------------ Simulated Annealing (SA) fine-tuned ------------------ #
-
+@timer
 def TSP_SA_FT_2(distance_matrix: List[List[int]], sample_solution: List[int], initial_temperature: float, cooling_factor: float = 0.95, stopping_temperature: float = 0.01, num_iterations_per_temp: int = 1000, max_iterations: int = 100000):
     """
     Simulated Annealing algorithm for the Travelling Salesman Problem
@@ -90,7 +90,7 @@ def TSP_SA_FT_2(distance_matrix: List[List[int]], sample_solution: List[int], in
     return final_solution, final_distance
 
 # ------------------ Simulated Annealing (SA) fine-tuned (worse version) ------------------ #
-
+@timer
 def TSP_SA_FT(distance_matrix, sample_solution, initial_temperature, cooling_factor=0.95, stopping_temperature=0.01):
     """
     Simulated Annealing algorithm for the Travelling Salesman Problem
