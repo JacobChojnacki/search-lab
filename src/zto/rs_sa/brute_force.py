@@ -1,5 +1,5 @@
 import itertools
-from TSP_Algorithms.helper_functions import timer
+from zto.rs_sa.helper_functions import timer
 
 @timer
 def brute_force(distances):

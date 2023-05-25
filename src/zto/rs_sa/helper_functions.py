@@ -129,7 +129,7 @@ def plot_distance(df_distance, title):
     plt.axhline(y=0, color='gray', alpha=0.7)
 
     # Save the plot
-    plt.savefig(f'../Images/{title}_barplot.png', dpi=300, bbox_inches='tight')
+    # plt.savefig(f'./Images/{title}_barplot.png', dpi=300, bbox_inches='tight')
 
     # Show the plot
     plt.show()
@@ -163,7 +163,7 @@ def plot_time(df_time, title):
         autotext.set_fontsize(14)
 
     # Save the plot
-    plt.savefig(f'../Images/{title}.png', dpi=300, bbox_inches='tight')
+    # plt.savefig(f'./Images/{title}.png', dpi=300, bbox_inches='tight')
     # Show plot
     plt.show()
 
@@ -190,6 +190,6 @@ def plot_cooling_methods(Simulated_Annealing, title='Average Distance for Differ
     ax.spines['top'].set_visible(False)
     ax.spines['right'].set_visible(False)
     plt.xticks(rotation=45)
-    plt.savefig(f'../Images/{title}.png', dpi=300, bbox_inches='tight')
+    # plt.savefig(f'./Images/{title}.png', dpi=300, bbox_inches='tight')
     # Display the plot
     plt.show()
