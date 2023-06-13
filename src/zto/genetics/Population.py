@@ -66,6 +66,7 @@ class Population:
             None
         """
         fit = self.evaluate()
+        self.parents = []  # Clear the parents list
         while len(self.parents) < k:
             tournament_indices = np.random.choice(len(fit), size=self.tournament_size, replace=False)
             tournament_fitness = fit[tournament_indices]
@@ -74,7 +75,7 @@ class Population:
                 self.parents.append(self.bag[winner_index])
         self.parents = np.asarray(self.parents)
 
-    def crossover(self, p_cross=0.1, two_point=True, uniform=False, sbx=False):
+    def crossover(self, p_cross=0.1, two_point=True, uniform=False):
         """
         Perform crossover to generate offspring from selected parents.
 
@@ -82,7 +83,6 @@ class Population:
             p_cross (float): The probability of performing crossover for each offspring.
             two_point (bool): Flag indicating whether to use two-point crossover.
             uniform (bool): Flag indicating whether to use uniform crossover.
-            sbx (bool): Flag indicating whether to use simulated binary crossover.
 
         Returns:
             list: The generated offspring.
@@ -107,10 +107,10 @@ class Population:
                             child[i] = parent2[pointer]
                     children.append(child)
 
-                if uniform:
-                    parent1, parent2 = self.parents[np.random.randint(count, size=2), :]
-                    child = [parent1[i] if np.random.rand() < 0.5 else parent2[i] for i in range(size)]
-                    children.append(child)
+                # if uniform:
+                #     parent1, parent2 = self.parents[np.random.randint(count, size=2), :]
+                #     child = [parent1[i] if np.random.rand() < 0.5 else parent2[i] for i in range(size)]
+                #     children.append(child)
 
         return children
 
@@ -128,7 +128,7 @@ class Population:
             list: The mutated offspring.
         """
         next_bag = []
-        children = self.crossover(p_cross=0)  # Perform mutations on crossover offspring
+        children = self.crossover(p_cross=1)  # Perform mutations on crossover offspring
         for child in children:
             if np.random.rand() < p_mut:
                 if inversion:
@@ -263,7 +263,7 @@ class Population:
         mutation_rate = 1 / (2 * len(self.bag))
         self.mutation_rate = max(self.mutation_rate, mutation_rate)
 
-    
+
 def initial_population(cities, adjacency_mat, population_size):
     return Population(
         np.asarray([np.random.permutation(cities) for _ in range(population_size)]), 
