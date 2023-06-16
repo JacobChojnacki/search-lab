@@ -221,3 +221,4 @@ Number of cities,Best length,Time,Algorithm
 10,44,0.2252209186553955,B&B
 10,50,0.0008487701416015625,B&B (beam search) k=c//2
 10,60,0.0005841255187988281,B&B (beam search) (k=3)
+11,68,39.82486581802368,BF
