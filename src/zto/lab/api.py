@@ -16,6 +16,7 @@ from zto.lab.maze import Maze, carve
 from zto.lab.network import Network, island, moons, spiral
 from zto.lab.own import build, from_file, wrap
 from zto.lab.own_examples import EXAMPLES, WORDS
+from zto.lab.explain import guide
 from zto.lab.lineage import FAMILIES, NODES
 from zto.lab.presets import PRESETS, STARTERS, cities, sites
 from zto.lab.routes import Harvest, Tour
@@ -191,7 +192,8 @@ def catalog() -> dict:
     presets = {kind: {key: title for key, (title, _) in group.items()} for kind, group in PRESETS.items()}
     budgets = {"landscape": Landscape.budget, "network": Network.budget, "flight": Flight.budget, "maze": Maze.budget, "tsp": Tour.budget, "harvest": Harvest.budget}
     return {"methods": methods, "presets": presets, "starters": STARTERS, "budgets": budgets, "examples": EXAMPLES, "words": WORDS,
-            "lineage": {"nodes": NODES, "families": FAMILIES}}
+            "lineage": {"nodes": NODES, "families": FAMILIES},
+            "guide": {kind: {m["key"]: card for m in ms if (card := guide(kind, m["key"]))} for kind, ms in methods.items()}}
 
 
 def _make(kind, size, seed, **options):

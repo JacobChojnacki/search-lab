@@ -75,16 +75,44 @@ function buildPanels() {
     card.style.setProperty("--c", `var(--m${i % 4})`);
     const head = el("header"); head.append(el("span", { className: "badge", textContent: LETTER[i] || i + 1 }), pick, el("span", { className: "set" }));
     card.append(head, el("canvas", { ariaLabel: "Search in progress" }), el("div", { className: "gauge", hidden: K !== "harvest" && K !== "network" }), el("div", { className: "now" }),
-      el("p", { className: "note" }), el("p", { className: "picture" }), el("details", {}, el("summary", { textContent: "Settings" }), el("div", { className: "knobs" })));
+      el("p", { className: "note" }), el("p", { className: "picture" }),
+      ...(REPLAY ? [] : [el("button", { className: "how", textContent: "How it works: equations and code", onclick: () => { guidePick = i; guide(); $("guide").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" }); } })]),
+      el("details", {}, el("summary", { textContent: "Settings" }), el("div", { className: "knobs" })));
     return card;
   }));
   for (let i = 0; i < many; i++) if (!REPLAY) knobs(i); else panel(i).querySelector("select").disabled = true;
 }
 const panel = i => $("panels").children[i];
+/* ---- how the four methods work: their idea, and their rule as equations beside the Python that does it ---- */
+let guidePick = 0;
+function guide() {
+  const box = $("gcard"); if (!box || REPLAY || !catalog?.guide) return;
+  const s = S[K]; guidePick = Math.min(guidePick, s.methods.length - 1);
+  $("gtabs").replaceChildren(...s.methods.map((key, i) => {
+    const b = el("button", { role: "tab", ariaSelected: String(i === guidePick) }, el("span", { className: "badge", textContent: LETTER[i] || i + 1 }), el("span", { textContent: info(key).title }));
+    b.style.setProperty("--c", `var(--m${i % 4})`); b.onclick = () => { guidePick = i; guide(); }; return b;
+  }));
+  const key = s.methods[guidePick], m = info(key);
+  if (key === "own") return box.replaceChildren(el("p", { textContent: "Your own code: open “Your method” to read and change it." }));
+  let g = catalog.guide[K]?.[key];
+  if (!g) return box.replaceChildren(el("p", { className: "small", textContent: "No explanation for this method yet." }));
+  const tree = g.tree && Tree.node(g.tree), net = tree && !g.rule;
+  if (net) g = { idea: tree.fix, strong: tree.picture, weak: tree.careful, rule: tree.rule.filter(r => !r.was), tree: g.tree };
+  const from = net && tree.parents.length ? tree.parents.map(k => Tree.node(k).title).join(" and ") : "";
+  box.replaceChildren(
+    el("header", {}, el("h3", { textContent: m.title }), el("p", { className: "picture", textContent: m.picture })),
+    el("dl", { className: "fixes" }, el("dt", { textContent: "What it does" }), el("dd", { className: "fix", textContent: g.idea }),
+      el("dt", { textContent: net ? "Picture it" : "Shines" }), el("dd", { textContent: g.strong }),
+      el("dt", { textContent: net ? "Watch out" : "Struggles" }), el("dd", { textContent: g.weak })),
+    el("h4", { textContent: "The rule" }),
+    ...(from ? [el("p", { className: "small" }, el("mark", { className: "key", textContent: "Marked" }), ` is new compared with ${from}.`)] : []),
+    Tree.ruleBox(g.rule, net ? "Python, as in the editor" : g.tree ? "Python, as in the editor (x for w)" : "Python sketch: the core lines"),
+    ...(g.tree ? [el("p", {}, el("button", { textContent: `Where ${Tree.node(g.tree).title} comes from, and what it fixed`, onclick: () => Tree.goto(g.tree) }))] : []));
+}
 function knobs(i) {
   const s = S[K], key = s.methods[i], box = panel(i).querySelector(".knobs"), m = info(key), own = s.params[i];
   panel(i).querySelector("details").hidden = !m.params.length;
-  panel(i).querySelector(".picture").textContent = m.picture;
+  panel(i).querySelector(".picture").textContent = m.picture; guide();
   box.replaceChildren(...m.params.map(p => {
     const id = `knob-${i}-${p.name}`, value = own[p.name] ?? p.default, row = el("div", { className: "knob" });
     row.append(el("label", { htmlFor: id, textContent: p.label }));

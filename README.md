@@ -83,6 +83,9 @@ moved most (that slice holds 85 to 99% of their movement, and the caption says h
 parent marked. That code runs in the editor and gives exactly the same training as the built-in optimizer (Muon's is a
 simplified version), so any of them is a starting point for your own.
 
+**In the lab too.** Under the four panels, *How they work* explains each method racing there, in every world: what it does, when it shines,
+where it struggles, and its rule as equations with the Python that does each step beside them.
+
 **Test it fairly.** In the Network editor, one button runs your optimizer on all five problems from the same five sets of
 first weights and the same batches as the built-in ones, and puts it in the same table.
 

@@ -4,6 +4,8 @@ Every node names the problem its parent had. The page adds what our own runs say
 """
 from __future__ import annotations
 
+import re
+
 from zto.lab import own_examples as code
 
 # lab: the built-in method; settings: how to run it if not with its defaults; parents: the nodes it grew from;
@@ -176,6 +178,12 @@ def _esc(text):
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
+_WORDS = re.compile(r"([A-Za-z][A-Za-z']*)(?: (?!(?:frac|sqrt|hat)\{|sum\b)[A-Za-z][A-Za-z']+)*")
+_FUNCTIONS = {"max", "min", "argmax", "argmin", "log", "exp", "polar"}
+_SHORT = {"if", "on", "in", "of", "to", "by", "or", "is", "at"}
+_LIMITS = {"<mo>∑</mo>", "<mi>max</mi>", "<mi>min</mi>", "<mi>argmax</mi>", "<mi>argmin</mi>"}
+
+
 def _math(src):
     """The small notation of WHY as MathML, which browsers draw themselves: fractions, roots, hats, sub- and superscripts,
     and <mrow class="new"> around what is new."""
@@ -215,12 +223,13 @@ def _math(src):
                 arg = "<mo>⊤</mo>" if (a, c) == ("T", "^") else row(walk(a))
                 last = atoms.pop()
                 base, sub = (last[1], last[2]) if last[1] is not None else (last[0], None)
+                big = base in _LIMITS  # limits go under a sum, max or argmin
                 if c == "_":
-                    add(f"<msub>{base}{arg}</msub>"); atoms[-1][1:3] = [base, arg]
+                    add(f"<munder>{base}{arg}</munder>" if big else f"<msub>{base}{arg}</msub>"); atoms[-1][1:3] = [base, arg]
                 elif sub is not None:
-                    add(f"<msubsup>{base}{sub}{arg}</msubsup>")
+                    add(f"<munderover>{base}{sub}{arg}</munderover>" if big else f"<msubsup>{base}{sub}{arg}</msubsup>")
                 else:
-                    add(f"<msup>{base}{arg}</msup>")
+                    add(f"<mover>{base}{arg}</mover>" if big else f"<msup>{base}{arg}</msup>")
             elif s.startswith("<-", i):
                 add("<mo>←</mo>"); i += 2
             elif c == " ":
@@ -235,11 +244,19 @@ def _math(src):
                 while j < len(s) and (s[j].isdigit() or s[j] == "."):
                     j += 1
                 add(f"<mn>{s[i:j]}</mn>"); i = j
+            elif c.isascii() and c.isalpha() and (words := _WORDS.match(s, i)) and len(words.group(1)) > 1 \
+                    and not (len(words.group(0)) == 2 and words.group(0) not in _SHORT):  # "ij" is two indices, "if" a word
+                text, i = words.group(0), words.end()
+                if text in _FUNCTIONS:
+                    add(f"<mi>{text}</mi>")
+                elif text == "sum":
+                    add("<mo>∑</mo>")
+                else:  # words: keep their spaces, and a space on each side where the source has one
+                    before = "\u00a0" if s[max(0, words.start() - 1)] == " " and words.start() else ""
+                    after = "\u00a0" if i < len(s) and s[i] == " " else ""
+                    add(f"<mtext>{before}{_esc(text).replace(' ', chr(160))}{after}</mtext>")
             elif c.isalpha():
-                j = i + 1
-                while c.isascii() and j < len(s) and s[j].isascii() and s[j].isalpha():
-                    j += 1
-                add(f"<mi>{_esc(s[i:j])}</mi>"); i = j
+                add(f"<mi>{_esc(c)}</mi>"); i += 1
             else:
                 fixed = ' stretchy="false"' if c in "()" else ""
                 add(f"<mo{fixed}>{_esc({'-': '−', '*': '·'}.get(c, c))}</mo>"); i += 1

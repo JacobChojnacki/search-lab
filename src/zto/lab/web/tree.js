@@ -1,7 +1,7 @@
 "use strict";
 /* The family tree of optimizers: who came from whom, what each one changed, and what our own runs say about it. */
 const Tree = (() => {
-  const T = { on: false, open, close, layout, tick: now => tick(now) };
+  const T = { on: false, open, close, layout, tick: now => tick(now), ruleBox: (rows, label) => ruleBox(rows, label), node: k => by(k), goto: k => { picked = k; location.hash = "#optimizers"; } };
   let picked = "gd", built = false;
   const nodes = () => catalog.lineage.nodes, by = k => nodes().find(n => n.key === k);
   const kids = n => nodes().filter(c => c.parents.includes(n.key));
@@ -167,10 +167,11 @@ const Tree = (() => {
   /* ---- the card for one optimizer ---- */
   const section = (title, ...kids) => el("section", {}, el("h4", { textContent: title }), ...kids);
   const dot = i => el("i", { className: "dot", style: `background:var(--m${i})` });
-  function rule(n) {
+  function rule(n) { return ruleBox(n.rule, n.code ? "Python, as in the editor" : "Python"); }
+  function ruleBox(rows, label) { // equations on the left, the Python that does each one on the right, a note under both
     const box = el("div", { className: "rule" });
-    box.append(el("span", { className: "head", textContent: "Math" }), el("span", { className: "head", textContent: n.code ? "Python, as in the editor" : "Python" }));
-    for (const r of n.rule) {
+    box.append(el("span", { className: "head", textContent: "Math" }), el("span", { className: "head", textContent: label }));
+    for (const r of rows) {
       const was = r.was ? " was" : "", eq = el("div", { className: "eq" + was }), why = el("div", { className: "why" + was });
       eq.innerHTML = r.eq; why.innerHTML = (r.was ? "Before: " : "") + r.why; // our own HTML, built from lineage.py
       const code = el("pre", { className: "line" + (r.code ? "" : " none") + was }); // one span per line, so a long line wraps with a hanging indent

@@ -528,3 +528,18 @@ handle('{{"op": "game"}}')
     env = {**os.environ, "PYTHONPATH": str(root / "src")}
     done = subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-1500:]
+
+
+def test_every_lab_method_has_a_card_with_its_rule():
+    from zto.lab.lineage import NODES
+    tree = {n["key"] for n in NODES}
+    c = catalog()
+    for kind, methods in c["methods"].items():
+        for m in methods:
+            card = c["guide"][kind][m["key"]]
+            if kind == "network" and m["key"] in tree:
+                assert card == {"tree": m["key"]}
+                continue
+            assert card["idea"] and card["strong"] and card["weak"] and card["rule"], (kind, m["key"])
+            for r in card["rule"]:
+                assert r["eq"].startswith("<math") and r["code"] and not any(t in r["eq"] + r["why"] for t in ("{", "}", "[[", "]]", "$", "<-"))
