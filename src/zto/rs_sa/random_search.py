@@ -27,7 +27,7 @@ def TSP_RS(distance_matrix: List[List[int]], sample_solution: List[int], num_ite
         while neighbour_2 == neighbour_1:
             neighbour_2 = np.random.randint(len(sample_solution))
 
-        new_solution = sample_solution.copy()
+        new_solution = best_solution.copy()
         new_solution[neighbour_1], new_solution[neighbour_2] = new_solution[neighbour_2], new_solution[neighbour_1]
 
         new_distance = calculate_distance(new_solution, distance_matrix)
@@ -63,7 +63,7 @@ def TSP_RS_2_opt(distance_matrix: List[List[int]], sample_solution: List[int], n
             i, j = j, i
         
         # reverse the selected edges
-        new_solution = sample_solution[:i] + list(reversed(sample_solution[i:j+1])) + sample_solution[j+1:]
+        new_solution = best_solution[:i] + list(reversed(best_solution[i:j+1])) + best_solution[j+1:]
         
         new_distance = calculate_distance(new_solution, distance_matrix)
 
