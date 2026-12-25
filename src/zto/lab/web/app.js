@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id), REPLAY = window.REPLAY;
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const KINDS = { surface: "landscape", maze: "maze", tour: "tsp", harvest: "harvest" }, TAB = Object.fromEntries(Object.entries(KINDS).map(e => e.reverse()));
+const KINDS = { surface: "landscape", flight: "flight", maze: "maze", tour: "tsp", harvest: "harvest" }, TAB = Object.fromEntries(Object.entries(KINDS).map(e => e.reverse()));
 const LETTER = "ABCD", calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
 
 /* ---- engine: the Python solvers, reached over HTTP (local lab) or inside a worker (hosted page) ---- */
@@ -32,19 +32,23 @@ const Engine = {
 /* ---- state ---- */
 let K = "landscape", catalog = null, bench = null, job = 0;
 const S = {}; // per kind: { spec, P, methods, params, budget, seed, runs, undo }
+let moving = false, stageSeen = true;
 let clock = 0, playing = !calm, lastTick = 0, top_ = 1, shown = [];
 const runs = () => S[K].runs, longest = () => Math.max(2, ...runs().filter(Boolean).map(r => r.effort));
-const effortAt = u => Math.exp(u * Math.log(top_));
+const effortAt = u => u >= 1 ? top_ : Math.exp(u * Math.log(top_)); // exp(log(x)) can land just below x
 const frameAt = (R, e) => { let a = 0, b = R.frames.length - 1; while (a < b) { const m = (a + b + 1) >> 1; R.frames[m].e <= e ? a = m : b = m - 1; } return a; };
 const info = key => catalog.methods[K].find(m => m.key === key);
 const num = v => Math.round(v).toLocaleString("en-US");
 const unit = () => S[K].P.unit;
+const setting = i => { const own = S[K].params[i] || {}, m = catalog && info(S[K].methods[i]); return !m ? "" : m.params.filter(p => own[p.name] !== undefined && own[p.name] !== p.default).map(p => `${p.label.toLowerCase()} ${own[p.name]}`).join(", "); };
+const label = (R, i) => R.title + (setting(i) ? `, ${setting(i)}` : "");
+const solid = () => K === "flight" || (K !== "tsp" && K !== "harvest" && !S[K].flat); // drawn in 3D?
 
 function save() {
-  const keep = { tab: K, kinds: Object.fromEntries(Object.entries(S).map(([k, s]) => [k, { spec: s.spec, methods: s.methods, params: s.params, budget: s.budget, seed: s.seed }])) };
-  try { localStorage.setItem("search-lab-1", JSON.stringify(keep)); } catch { /* storage is optional */ }
+  const keep = { tab: K, kinds: Object.fromEntries(Object.entries(S).map(([k, s]) => [k, { spec: s.spec, methods: s.methods, params: s.params, budget: s.budget, seed: s.seed, flat: s.flat }])) };
+  try { localStorage.setItem("search-lab-2", JSON.stringify(keep)); } catch { /* storage is optional */ }
 }
-function restore() { try { return JSON.parse(localStorage.getItem("search-lab-1")) || {}; } catch { return {}; } }
+function restore() { try { return JSON.parse(localStorage.getItem("search-lab-2")) || {}; } catch { return {}; } }
 
 /* ---- panels ---- */
 function buildPanels() {
@@ -57,10 +61,10 @@ function buildPanels() {
       group.append(...list.filter(m => m.family === family).map(m => el("option", { value: m.key, textContent: m.title }))); pick.append(group);
     }
     pick.value = s.methods[i];
-    pick.onchange = () => { s.methods[i] = pick.value; s.runs[i] = null; knobs(i); solve([i]); };
+    pick.onchange = () => { s.methods[i] = pick.value; s.params[i] = {}; s.runs[i] = null; s.lab = null; labs(); knobs(i); solve([i]); };
     const card = el("article", { className: "panel" });
     card.style.setProperty("--c", `var(--m${i % 4})`);
-    const head = el("header"); head.append(el("span", { className: "badge", textContent: LETTER[i] || i + 1 }), pick);
+    const head = el("header"); head.append(el("span", { className: "badge", textContent: LETTER[i] || i + 1 }), pick, el("span", { className: "set" }));
     card.append(head, el("canvas", { ariaLabel: "Search in progress" }), el("div", { className: "gauge", hidden: K !== "harvest" }), el("div", { className: "now" }),
       el("p", { className: "note" }), el("p", { className: "picture" }), el("details", {}, el("summary", { textContent: "Settings" }), el("div", { className: "knobs" })));
     return card;
@@ -69,7 +73,7 @@ function buildPanels() {
 }
 const panel = i => $("panels").children[i];
 function knobs(i) {
-  const s = S[K], key = s.methods[i], box = panel(i).querySelector(".knobs"), m = info(key), own = s.params[key] = s.params[key] || {};
+  const s = S[K], key = s.methods[i], box = panel(i).querySelector(".knobs"), m = info(key), own = s.params[i];
   panel(i).querySelector("details").hidden = !m.params.length;
   panel(i).querySelector(".picture").textContent = m.picture;
   box.replaceChildren(...m.params.map(p => {
@@ -77,17 +81,16 @@ function knobs(i) {
     row.append(el("label", { htmlFor: id, textContent: p.label }));
     if (p.choices.length) {
       const pick = el("select", { id }); pick.append(...p.choices.map(c => el("option", { value: c, textContent: c }))); pick.value = value;
-      pick.onchange = () => { own[p.name] = pick.value; solve(slots(key)); }; row.append(pick); return row;
+      pick.onchange = () => { own[p.name] = pick.value; solve([i]); }; row.append(pick); return row;
     }
     const fwd = v => p.log ? Math.log(v / p.low) / Math.log(p.high / p.low) : (v - p.low) / (p.high - p.low), inv = u => p.log ? p.low * (p.high / p.low) ** u : p.low + u * (p.high - p.low);
     const out = el("output"), bar = el("input", { id, type: "range", min: 0, max: 1, step: .005, value: fwd(value) });
     const tell = v => out.textContent = p.integer ? Math.round(v) : +v.toPrecision(2); tell(value);
     bar.oninput = () => tell(inv(+bar.value));
-    bar.onchange = () => { const v = inv(+bar.value); own[p.name] = p.integer ? Math.round(v) : +v.toPrecision(3); solve(slots(key)); };
+    bar.onchange = () => { const v = inv(+bar.value); own[p.name] = p.integer ? Math.round(v) : +v.toPrecision(3); solve([i]); };
     row.append(out, bar); return row;
   }));
 }
-const slots = key => S[K].methods.flatMap((m, i) => m === key ? [i] : []);
 
 /* ---- solving ---- */
 async function solve(which = [0, 1, 2, 3], describe = false) {
@@ -100,7 +103,7 @@ async function solve(which = [0, 1, 2, 3], describe = false) {
     // slots left empty by a run that was overtaken are filled as well
     which = [...new Set([...which, ...s.runs.flatMap((r, i) => r ? [] : [i])])];
     for (const i of which) {
-      const R = await Engine.ask({ op: "solve", problem: s.spec, method: s.methods[i], budget: s.budget, seed: s.seed, params: s.params[s.methods[i]] || {} });
+      const R = await Engine.ask({ op: "solve", problem: s.spec, method: s.methods[i], budget: s.budget, seed: s.seed, params: s.params[i] });
       if (mine !== job || kind !== K) return;
       s.runs[i] = R; top_ = longest(); restart(); refresh();
     }
@@ -114,7 +117,11 @@ function refresh() { shown = []; charts(); score(); paint(); }
 /* ---- playback ---- */
 function tick(now) {
   const dt = Math.min(.1, (now - lastTick) / 1000); lastTick = now;
-  if (playing && runs().some(Boolean)) { clock = Math.min(1, clock + dt * +$("speed").value / 11); if (clock >= 1) playing = false; paint(); }
+  const live = runs().some(Boolean), space = live && solid() && !document.hidden && stageSeen;
+  if (playing && live) { clock = Math.min(1, clock + dt * +$("speed").value / 11); if (clock >= 1) { playing = false; shown = []; } }
+  if (space && !calm && !GL.touched) GL.view.sway = .22 * Math.sin(now / 5200);
+  moving = space && (GL.turning || (!calm && (!GL.touched || GL.flying())));
+  if (playing || moving || GL.turning) paint(); GL.turning = false;
   requestAnimationFrame(tick);
 }
 function paint() {
@@ -124,12 +131,15 @@ function paint() {
   $("time").value = clock * 1000; $("spent").textContent = `${num(e)} ${unit()}`;
   [...$("panels").children].forEach((card, i) => {
     const R = s.runs[i], canvas = card.querySelector("canvas"), tag = R ? frameAt(R, e) : -1;
-    if (shown[i] === tag) return; shown[i] = tag;
-    const [g, w, h] = fit(canvas, ratio(s.P)), now = card.querySelector(".now"), note = card.querySelector(".note");
+    if (shown[i] === tag) { if (moving) stage3d(canvas, s.P, R, tag, i); return; } shown[i] = tag;
+    card.querySelector(".set").textContent = setting(i);
+    const [g, w, h] = fit(canvas, solid() && innerWidth > 640 ? .6 : ratio(s.P), solid()), now = card.querySelector(".now"), note = card.querySelector(".note");
     if (!R) { g.fillStyle = C.plane; g.fillRect(0, 0, w, h); now.textContent = "Working"; note.textContent = ""; return; }
-    DRAW[K](g, w, h, s.P, R, tag, C.m[i % 4]);
+    stage3d(canvas, s.P, R, tag, i) || DRAW[K](g, w, h, s.P, R, tag, C.m[i % 4]);
     const f = R.frames[tag], over = tag === R.frames.length - 1;
-    now.replaceChildren(el("span", { textContent: over ? R.score : figure(f, R, tag) }), el("span", { textContent: over ? `${num(R.effort)} used` : "" }));
+    const won = clock >= 1 && winner() === i, left = el("span", { textContent: over ? R.score : figure(f, R, tag) });
+    if (won) left.append(el("span", { className: "won", textContent: "Best of the four" }));
+    now.replaceChildren(left, el("span", { textContent: over ? `${num(R.effort)} used` : "" }));
     note.classList.toggle("over", over); note.textContent = f.n ? f.n[0].toUpperCase() + f.n.slice(1) : "";
     if (K === "harvest") {
       const v = f.x || { v: 0, l: 0 };
@@ -139,11 +149,20 @@ function paint() {
   document.querySelectorAll(".head").forEach(line => { const x = line.dataset; const u = +x.a + clock * (x.b - x.a); line.setAttribute("x1", u); line.setAttribute("x2", u); });
   heads(e);
 }
+function stage3d(canvas, P, R, k, i) { // false when this panel is drawn flat
+  if (!solid() || !GL.ready()) return false;
+  GL.draw(canvas.getContext("2d"), canvas.clientWidth, canvas.clientHeight, K, P, R, k, C.m[i % 4], i, performance.now() / 1000); return true;
+}
+function winner() { // the best valid result; between equals, the one that got there first
+  const all = runs().map((R, i) => ({ R, i })).filter(q => q.R && q.R.cost != null && !/^(No way|Hits)/.test(q.R.score)); if (!all.length || runs().some(R => !R)) return -1;
+  const low = Math.min(...all.map(q => q.R.cost)), slack = K === "landscape" ? 1e-3 : Math.abs(low) * 2e-3 + 1e-6, first = q => q.R.solvedAt ?? q.R.effort;
+  const near = all.filter(q => q.R.cost <= low + slack).sort((a, b) => first(a) - first(b)); return near.length > 1 && first(near[0]) === first(near[1]) ? -1 : near[0].i;
+}
 function figure(f, R, k) {
   if (K === "maze") { const near = R._near[k]; return near === 0 ? `Exit found, path ${f.b ?? ""}` : near == null ? "Exit not reached yet" : `${num(near)} steps left at best`; }
   if (f.b == null) return "Building the first solution";
   if (K === "harvest") return `Best ${num(S[K].P.total - f.b)} of ${num(S[K].P.total)}`;
-  return K === "tsp" ? `Best ${f.b >= 100 ? num(f.b) : f.b.toFixed(1)}` : `Best ${f.b.toPrecision(3)}`;
+  return K === "tsp" || K === "flight" ? `Best ${f.b >= 100 ? num(f.b) : f.b.toFixed(1)}${K === "flight" ? " m" : ""}` : `Best ${f.b.toPrecision(3)}`;
 }
 
 /* ---- charts ---- */
@@ -170,6 +189,7 @@ function charts() {
   const words = {
     landscape: ["Height above the lowest point", "Best so far, against effort. Both axes are logarithmic; lower is better.", "Every step, by distance and height", "Left is close to the lowest point. A method that only goes down cannot cross a ridge to get further left."],
     maze: ["Steps left to the exit", "Closest the method has come, along the real corridors, against effort (logarithmic).", "What the compass says against the truth", "Down is closer as the crow flies, left is closer along the corridors. In a trap, the way left first goes up."],
+    flight: ["Cost of the best flight", "Metres flown plus climbing, with a heavy price for every metre inside a building. The dashed line is the best flight known.", "Flights tried, by distance from the best one", "Left is close to the best known path. A flight stuck in a wall sits high up and cannot move left without a jump."],
     tsp: ["Length of the best tour", "Against effort (logarithmic). The dashed line is the best tour known.", "Tours visited, by likeness and length", "Left means sharing more roads with the best known tour. Good tours resemble each other, so the cloud slopes like a valley."],
     harvest: ["Value collected", "Best trip so far, against effort (logarithmic). The dashed line is the best trip known.", "Trips visited, by likeness and value missed", "Left means visiting mostly the same sites as the best known trip; down means less value left behind."],
   }[K];
@@ -182,10 +202,10 @@ function charts() {
   if (!all.length) { $("chart1").replaceChildren(sv("text", { x: 12, y: 30 }, "No method has produced anything to measure yet.")); return valley(live); }
   let lo = Math.min(...all), hi = Math.max(...all), y, yt;
   if (K === "landscape") { lo = Math.max(1e-6, lo); hi = Math.max(hi, lo * 10); y = v => Math.log(v / lo) / Math.log(hi / lo); yt = decades(lo, hi); }
-  else { if (K === "maze") lo = 0; if (K === "tsp") hi = Math.min(hi, lo * 2.6); const pad = (hi - lo) * .04 || 1; lo -= K === "maze" ? 0 : pad; hi += pad; y = v => Math.min(1, (v - lo) / (hi - lo)); yt = nice(lo, hi); }
+  else { if (K === "maze") lo = 0; if (K === "tsp" || K === "flight") hi = Math.min(hi, lo * 2.6); const pad = (hi - lo) * .04 || 1; lo -= K === "maze" ? 0 : pad; hi += pad; y = v => Math.min(1, (v - lo) / (hi - lo)); yt = nice(lo, hi); }
   const x = e => Math.log(e) / Math.log(top_), A = axes($("chart1"), x, y, decades(1, top_), yt, unit()), svg = $("chart1");
   svg.setAttribute("aria-label", `${words[0]}: ${live.map(([R]) => `${R.title} ${R.score}`).join(", ")}`);
-  if (P.reference != null && (K === "tsp" || K === "harvest")) { const v = K === "harvest" ? P.total - P.reference : P.reference; svg.append(sv("line", { x1: A.m.l, x2: A.w - A.m.r, y1: A.Y(v), y2: A.Y(v), stroke: "var(--ink)", "stroke-width": 1.5, "stroke-dasharray": "5 4" })); }
+  if (P.reference != null && (K === "tsp" || K === "harvest" || K === "flight")) { const v = K === "harvest" ? P.total - P.reference : P.reference; svg.append(sv("line", { x1: A.m.l, x2: A.w - A.m.r, y1: A.Y(v), y2: A.Y(v), stroke: "var(--ink)", "stroke-width": 1.5, "stroke-dasharray": "5 4" })); }
   const ends = [];
   for (const [i, pts] of series) {
     if (!pts.length) continue;
@@ -195,7 +215,7 @@ function charts() {
   }
   spread(ends, A); ends.forEach(e => badge(svg, e.x, e.y, e.i));
   const head = sv("line", { class: "head", y1: A.m.t, y2: A.h - A.m.b, stroke: "var(--ink)", "stroke-width": 1 }); head.dataset.a = A.m.l; head.dataset.b = A.w - A.m.r; svg.append(head);
-  hover(svg, px => { const e = Math.exp(Math.max(0, Math.min(1, (px - A.m.l) / (A.w - A.m.l - A.m.r))) * Math.log(top_)); return `<b>${num(e)} ${esc(unit())}</b><br>` + series.map(([i, pts, R]) => { const p = pts.filter(q => q[0] <= e).pop(); return `${LETTER[i]} ${esc(R.title)}: ${p ? shortNum(+p[1].toPrecision(4)) : "nothing yet"}`; }).join("<br>"); });
+  hover(svg, px => { const e = Math.exp(Math.max(0, Math.min(1, (px - A.m.l) / (A.w - A.m.l - A.m.r))) * Math.log(top_)); return `<b>${num(e)} ${esc(unit())}</b><br>` + series.map(([i, pts, R]) => { const p = pts.filter(q => q[0] <= e).pop(); return `${LETTER[i]} ${esc(label(R, i))}: ${p ? shortNum(+p[1].toPrecision(4)) : "nothing yet"}`; }).join("<br>"); });
   valley(live);
 }
 function spread(ends, A) { // keep the letters at the line ends apart
@@ -207,17 +227,17 @@ let headDots = [];
 function valley(live) {
   const all = live.flatMap(([R]) => R.frames.filter(f => f.d != null && f.h != null).map(f => [f.d, f.h])); headDots = [];
   const svg = $("chart2"); if (!all.length) { svg.replaceChildren(sv("text", { x: 12, y: 30 }, K === "maze" ? "The exit cannot be reached, so there is nothing to measure against." : "Nothing to show for these methods.")); return; }
-  const sorted = all.map(p => p[1]).sort((a, b) => a - b), lo = K === "maze" ? 0 : Math.min(0, sorted[0]) < 0 ? sorted[0] : K === "tsp" ? sorted[0] * .97 : 0, hi = (K === "tsp" ? sorted[sorted.length * .98 | 0] : sorted[sorted.length - 1]) || 1, xm = Math.max(...all.map(p => p[0])) || 1;
+  const sorted = all.map(p => p[1]).sort((a, b) => a - b), lo = K === "maze" ? 0 : Math.min(0, sorted[0]) < 0 ? sorted[0] : K === "tsp" || K === "flight" ? sorted[0] * .97 : 0, hi = (K === "tsp" || K === "flight" ? sorted[sorted.length * .9 | 0] : sorted[sorted.length - 1]) || 1, xm = Math.max(...all.map(p => p[0])) || 1;
   const root = K === "landscape", y = v => { const u = Math.max(0, Math.min(1, (v - lo) / (hi - lo || 1))); return root ? Math.sqrt(u) : u; };
   const yt = root ? [0, .05, .25, .6, 1].map(u => +(lo + u * (hi - lo)).toPrecision(2)).filter(v => v <= hi) : nice(lo, hi);
-  const xl = { landscape: "distance to the lowest point (share of the map)", maze: "true steps to the exit", tsp: "share of roads not in the best known tour", harvest: "difference from the best known set of sites" }[K];
+  const xl = { landscape: "distance to the lowest point (share of the map)", flight: "average distance from the best known path (m)", maze: "true steps to the exit", tsp: "share of roads not in the best known tour", harvest: "difference from the best known set of sites" }[K];
   const A = axes(svg, v => v / xm, y, nice(0, xm), yt, xl);
   svg.setAttribute("aria-label", $("c2t").textContent);
   for (const [R, i] of live) {
     const pts = R.frames.map((f, k) => f.d != null && f.h != null ? [A.X(f.d), A.Y(f.h), k] : null).filter(Boolean); if (!pts.length) continue;
     const c = `var(--m${i % 4})`;
     // a line suggests a walk; methods that jump between unrelated solutions get dots only
-    if (!["random", "genetic", "ants", "policy_gradient", "pso", "cma_es", "bfs", "dfs", "dijkstra", "astar", "greedy", "q_learning"].includes(R.method) && !(K === "maze" && ["hill_climb", "annealing"].includes(R.method))) svg.append(sv("path", { d: "M" + pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L"), fill: "none", stroke: c, "stroke-width": 1.5, "stroke-opacity": .6, "stroke-linejoin": "round" }));
+    if (!["random", "genetic", "ants", "policy_gradient", "pso", "cma_es", "bfs", "dfs", "dijkstra", "astar", "greedy", "q_learning", "tree", "tree_polish", "multistart"].includes(R.method) && !(K === "maze" && ["hill_climb", "annealing"].includes(R.method))) svg.append(sv("path", { d: "M" + pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L"), fill: "none", stroke: c, "stroke-width": 1.5, "stroke-opacity": .6, "stroke-linejoin": "round" }));
     else { const g = sv("g", { fill: c, "fill-opacity": .5 }); pts.forEach(p => g.append(sv("circle", { cx: p[0].toFixed(1), cy: p[1].toFixed(1), r: 2 }))); svg.append(g); }
     headDots.push({ R, pts, g: badge(svg, pts[0][0], pts[0][1], i) });
   }
@@ -233,7 +253,7 @@ function score() {
   $("score").replaceChildren(...S[K].runs.map((R, i) => {
     if (!R) return el("tr", {}, el("td", { textContent: "Working", colSpan: 5 }));
     const b = el("span", { className: "badge", textContent: LETTER[i] || i + 1 }); b.style.setProperty("--c", `var(--m${i % 4})`);
-    const cells = [el("td", {}, b, R.title), el("td", { textContent: R.score }), el("td", { textContent: num(R.effort) }), el("td", { textContent: R.solvedAt ? num(R.solvedAt) : "Not reached" }), el("td", { textContent: R.reason[0].toUpperCase() + R.reason.slice(1) })];
+    const cells = [el("td", {}, b, label(R, i)), el("td", { textContent: R.score }), el("td", { textContent: num(R.effort) }), el("td", { textContent: R.solvedAt ? num(R.solvedAt) : "Not reached" }), el("td", { textContent: R.reason[0].toUpperCase() + R.reason.slice(1) })];
     ["Method", "Result", "Effort used", "Good answer after", "Why it stopped"].forEach((t, k) => cells[k].dataset.l = t);
     return el("tr", {}, ...cells);
   }));
@@ -243,9 +263,9 @@ function score() {
 function averages() {
   const rows = bench && bench[K]; $("averages").hidden = !rows; if (!rows) return;
   const surface = K === "landscape", cols = Object.keys(Object.values(rows)[0]), title = k => (REPLAY ? k : catalog.presets[K][k] || k);
-  $("avt").textContent = surface ? "No method wins everywhere" : { maze: "Knowing the map beats learning it", tsp: "On tours, most serious methods end up close", harvest: "Greed costs about a quarter of the harvest" }[K];
+  $("avt").textContent = surface ? "No method wins everywhere" : { flight: "One finds the way, the other shapes it", maze: "Knowing the map beats learning it", tsp: "On tours, most serious methods end up close", harvest: "Greed costs about a quarter of the harvest" }[K];
   $("avs").textContent = surface ? `Share of ${bench.seeds} runs, each from a different random start, that reached the lowest point within 3,000 evaluations.`
-    : { maze: `Average quality over ${bench.seeds} runs: shortest path divided by the path found, 0 if none. Below it, cells examined.`, tsp: `Average quality over ${bench.seeds} runs: best known length divided by the length found. Below it, evaluations used.`, harvest: `Average share of the best known harvest over ${bench.seeds} runs. Below it, evaluations used.` }[K];
+    : { flight: `Average quality over ${bench.seeds} runs: cost of the best known flight divided by the cost found, 0 if it hits a building. Below it, evaluations used.`, maze: `Average quality over ${bench.seeds} runs: shortest path divided by the path found, 0 if none. Below it, cells examined.`, tsp: `Average quality over ${bench.seeds} runs: best known length divided by the length found. Below it, evaluations used.`, harvest: `Average share of the best known harvest over ${bench.seeds} runs. Below it, evaluations used.` }[K];
   const dark = C.dark, table = $("matrix"); table.replaceChildren();
   const head = el("tr", {}, el("th", { textContent: "" }), ...cols.map(c => el("th", { textContent: title(c), scope: "col" })));
   const mean = r => Object.values(r).reduce((a, v) => a + (surface ? v : v[0]), 0);
@@ -275,24 +295,25 @@ function dimensions() {
 /* ---- editor ---- */
 const Edit = { tool: null, drag: null };
 const editable = () => { const s = S[K]; return s.draft || (s.draft = structuredClone(s.P.spec)); };
-function commit(now) { // the drawing changed: remember it for undo, then solve once the hand rests
+function commit(now) { S[K].lab = null; labs(); // the drawing changed: remember it for undo, then solve once the hand rests
   const s = S[K];
-  if (K !== "landscape" && s.spec.preset) Object.assign(s.draft, { title: { maze: "Your maze", tsp: "Your cities", harvest: "Your sites" }[K], hint: "" });
+  if (K !== "landscape" && s.spec.preset) Object.assign(s.draft, { title: { flight: "Your city", maze: "Your maze", tsp: "Your cities", harvest: "Your sites" }[K], hint: "" });
   s.spec = structuredClone(s.draft); $("preset").value = ""; clearTimeout(commit.wait); commit.wait = setTimeout(() => solve([0, 1, 2, 3], true), now ? 0 : 450);
 }
 function remember() { const s = S[K]; s.undo.push(JSON.stringify(editable())); if (s.undo.length > 60) s.undo.shift(); }
 function undo() { const s = S[K]; if (!s.undo.length) return; s.draft = JSON.parse(s.undo.pop()); buildFields(); drawEditor(); commit(true); }
 async function replace(ask) { // a whole new problem from the engine
   if (!Engine.ready) return say("The Python engine is still starting. Try again in a moment.");
+  $("engine").textContent = "Building";
   try { const P = await Engine.ask(ask); remember(); const s = S[K]; s.spec = P.spec; if (P.kind !== K) { const k = P.kind; S[k].undo.push(JSON.stringify(S[k].draft || S[k].P.spec)); S[k].draft = P.spec; S[k].spec = P.spec; S[k].P = P; S[k].runs = [null, null, null, null]; location.hash = TAB[k]; return; } s.draft = P.spec; buildFields(); drawEditor(); commit(true); }
-  catch (e) { say(e.message[0].toUpperCase() + e.message.slice(1)); }
+  catch (e) { say(e.message[0].toUpperCase() + e.message.slice(1)); $("engine").textContent = "Ready"; }
 }
 function buildEditor() {
   const s = S[K];
   $("preset").replaceChildren(el("option", { value: "", textContent: "My own", hidden: true }), ...Object.entries(catalog.presets[K]).map(([v, t]) => el("option", { value: v, textContent: t })));
   $("preset").value = s.spec.preset || "";
   $("budget").replaceChildren(...[...new Set([200, 1000, 3000, 5000, 10000, 20000, 40000, 100000, s.budget])].sort((a, b) => a - b).map(b => el("option", { value: b, textContent: num(b) }))); $("budget").value = s.budget; $("seed").value = s.seed;
-  const sets = { landscape: [["start", "Move start"]], maze: [["#", "Wall"], [".", "Floor"], ["~", "Mud"], ["S", "Start"], ["E", "Exit"]], tsp: [["add", "Add or move"], ["cut", "Remove"]], harvest: [["add", "Add or move"], ["cut", "Remove"]] }[K];
+  const sets = { flight: [["add", "Add or move"], ["cut", "Remove"]], landscape: [["start", "Move start"]], maze: [["#", "Wall"], [".", "Floor"], ["~", "Mud"], ["S", "Start"], ["E", "Exit"]], tsp: [["add", "Add or move"], ["cut", "Remove"]], harvest: [["add", "Add or move"], ["cut", "Remove"]] }[K];
   Edit.tool = sets[0][0];
   const seg = el("div", { className: "seg" });
   if (sets.length > 1) seg.append(...sets.map(([v, t]) => { const b = el("button", { textContent: t, ariaPressed: String(v === Edit.tool) }); b.onclick = () => { Edit.tool = v; [...seg.children].forEach(c => c.ariaPressed !== null && (c.ariaPressed = String(c === b))); }; return b; }));
@@ -314,6 +335,13 @@ function buildFields() {
   } else if (K === "maze") {
     const n = size(9, 61, 31), loops = el("select", { id: "loops" }, ...[["0", "One path only"], ["0.08", "A few loops"], ["0.25", "Many loops"]].map(([v, t]) => el("option", { value: v, textContent: t }))); loops.value = "0.08";
     box.append(el("div", { className: "pair" }, field("Loops", loops), field("Width", n)), random("Random maze", n, () => ({ loops: +loops.value, mud: +loops.value > .1 ? .15 : 0 })), paste("Paste a maze as text", "# wall, . floor, ~ mud (costs 5), S start, E exit", d.text));
+  } else if (K === "flight") {
+    const n = size(2, 7, 5), tall = el("input", { id: "tall", type: "range", min: 4, max: 50, step: 1, value: Edit.tall || 25 }), out = el("output", { textContent: `${tall.value} m` });
+    tall.oninput = () => { Edit.tall = +tall.value; out.textContent = `${tall.value} m`; const b = d.buildings[Edit.picked]; if (b && !b[5]) { b[4] = Edit.tall; drawEditor(); } };
+    tall.onchange = () => { if (d.buildings[Edit.picked]) commit(); };
+    const knob = el("div", { className: "knob" }); knob.append(el("label", { htmlFor: "tall", textContent: "Height of the marked or next building" }), out, tall);
+    box.append(el("p", { className: "small", textContent: "Seen from above. Drag on free ground to raise a building, drag a building, S or E to move it. Buildings of 50 m reach the ceiling." }), knob, field("Blocks per side", n), random("Random city", n),
+      paste("Paste buildings as text", "One per line: x, y, width, depth, height. The city is 100 by 100 m and 50 m high.", d.buildings.map(b => b.join(", ")).join("\n")));
   } else {
     const n = size(5, K === "tsp" ? 80 : 70, d.points ? d.points.length : 20);
     if (K === "harvest") {
@@ -339,6 +367,7 @@ function drawEditor() {
   if (REPLAY) return;
   const P = editorView(), c = $("draw"), [g, w, h] = fit(c, ratio(P)), ink = C.ink;
   if (K === "landscape") { const at = surfaceGround(g, w, h, S[K].P), d = editable(); dot(g, ...at(d.start || S[K].P.start), 7, ink, C.bg); }
+  else if (K === "flight") townMap(g, w, h, editable(), Edit.picked);
   else if (K === "maze") mazeEnds(g, mazeGround(g, w, h, P), P);
   else {
     g.fillStyle = C.plane; g.fillRect(0, 0, w, h); const at = mapScale(P, w, h);
@@ -356,6 +385,17 @@ function drawEditor() {
       const old = rows[j][i], t = Edit.tool; if (/[SEG]/i.test(old)) return;
       if (t === "S" || t === "E") for (const r of rows) for (let k = 0; k < r.length; k++) if ((t === "S" ? /s/i : /[eg]/i).test(r[k])) r[k] = ".";
       rows[j][i] = t; d.text = rows.map(r => r.join("")).join("\n");
+    } else if (K === "flight") {
+      const px = x / w * 100, py = y / h * 100, B = d.buildings, snap = v => Math.round(v);
+      if (first) {
+        const end = ["start", "goal"].find(e => Math.hypot(d[e][0] - px, d[e][1] - py) < 5), hit = B.findLastIndex(b => px > b[0] && px < b[0] + b[2] && py > b[1] && py < b[1] + b[3]);
+        if (Edit.tool === "cut") { if (hit >= 0) B.splice(hit, 1); Edit.picked = -1; Edit.drag = {}; }
+        else if (end) Edit.drag = { end };
+        else if (hit >= 0) { Edit.picked = hit; Edit.tall = B[hit][4]; $("tall").value = B[hit][4]; Edit.drag = { i: hit, dx: px - B[hit][0], dy: py - B[hit][1] }; }
+        else { B.push([snap(px), snap(py), 1, 1, +$("tall").value, 0]); Edit.picked = B.length - 1; Edit.drag = { i: Edit.picked, from: [snap(px), snap(py)] }; }
+      } else if (Edit.drag?.end) { d[Edit.drag.end][0] = Math.max(1, Math.min(99, snap(px))); d[Edit.drag.end][1] = Math.max(1, Math.min(99, snap(py))); }
+      else if (Edit.drag?.from) { const [a, b] = Edit.drag.from, q = Math.max(0, Math.min(100, snap(px))), t = Math.max(0, Math.min(100, snap(py))), m = B[Edit.drag.i]; m[0] = Math.min(a, q); m[1] = Math.min(b, t); m[2] = Math.max(1, Math.abs(q - a)); m[3] = Math.max(1, Math.abs(t - b)); }
+      else if (Edit.drag?.i >= 0) { const m = B[Edit.drag.i]; m[0] = Math.max(0, Math.min(100 - m[2], snap(px - Edit.drag.dx))); m[1] = Math.max(0, Math.min(100 - m[3], snap(py - Edit.drag.dy))); }
     } else {
       if (!d.points) return say("This problem is only a distance matrix, so there is no map to edit.");
       const P = editorView(), at = mapScale(P, w, h);
@@ -372,21 +412,56 @@ function drawEditor() {
   let down = false;
   c.onpointerdown = ev => { down = true; c.setPointerCapture(ev.pointerId); say(""); remember(); put(ev, true); };
   c.onpointermove = ev => { if (down) put(ev, false); };
-  c.onpointerup = c.onpointercancel = () => { if (!down) return; down = false; Edit.drag = null; drawEditor(); if (S[K].undo.at(-1) === JSON.stringify(editable())) S[K].undo.pop(); else commit(); };
+  c.onpointerup = c.onpointercancel = () => { if (!down) return; down = false; if (Edit.drag?.from) { const B = editable().buildings, b = B.at(-1); if (b[2] < 3 || b[3] < 3) { B.pop(); Edit.picked = -1; } } Edit.drag = null; drawEditor(); if (S[K].undo.at(-1) === JSON.stringify(editable())) S[K].undo.pop(); else commit(); };
 }
 
 /* ---- page ---- */
 const KEY = {
-  landscape: "Dark is low, × marks the lowest points. Line or dots: solutions tried. Diamond: best so far. Short arrow: the way down that the gradient reports.",
-  maze: "Tinted cells have been examined, outlined ones are waiting. In methods that learn or settle, the tint is the value they hold for each cell. Dots are mud.",
-  tsp: "Coloured line: the tour being looked at. Wide grey line: the best so far. Faint coloured lines: roads the method currently prefers.",
-  harvest: "Circle area shows value, filled ones are collected, the square is the base. The battery bar shows how much of the range the trip uses.",
+  landscape: ["Dark and deep is good, the flag marks the lowest point. Balls and lines: solutions tried. The small diamond hovers over the best one so far.", "Dark is low, × marks the lowest points. Line or dots: solutions tried. Diamond: best so far. Short arrow: the way down that the gradient reports."],
+  flight: ["Coloured line: the flight being looked at, with black beads where it is inside a building. Pale walls reach the ceiling. Cubes: air already searched. Thin branches: the growing tree. The ring is the goal."],
+  maze: Array(2).fill("Tinted cells have been examined, outlined ones are waiting. In methods that learn or settle, the tint is the value they hold for each cell. Dots are mud."),
+  tsp: ["Coloured line: the tour being looked at. Wide grey line: the best so far. Faint coloured lines: roads the method currently prefers."],
+  harvest: ["Circle area shows value, filled ones are collected, the square is the base. The battery bar shows how much of the range the trip uses."],
 };
-function about() { const P = S[K].P; $("title").textContent = P.title; $("hint").textContent = P.hint || ""; $("key").textContent = KEY[K]; }
+const TOUCH = { landscape: "Click a panel to drop the ball there.", maze: "Click a panel to add or remove a wall." };
+/* one-click experiments: a problem, four methods and what to look for */
+const LABS = {
+  landscape: [
+    ["Four learning rates", "The same method four times: too timid, safe, rattling between the walls but fastest, and one notch too far.", "bowl", ["gradient", "gradient", "gradient", "gradient"], [{ rate: .3 }, { rate: 6 }, { rate: 19 }, { rate: 24 }]],
+    ["No slope at all", "On flat steps the gradient is exactly zero. Methods that only compare heights do not mind.", "terraces", ["gradient", "adam", "annealing", "cma_es"]],
+    ["One start or many", "The cure for false valleys that everybody can afford: start again somewhere else.", "rastrigin", ["gradient", "bfgs", "multistart", "genetic"]],
+  ],
+  flight: [
+    ["Stuck in the wall", "Gradient methods push against the wall for ever. The opening is a few metres to the side.", "window", ["gradient", "adam", "annealing", "tree_polish"]],
+    ["Fill, grow or guess", "Three ways to find a hole: search every cube, grow a tree, or send out a swarm.", "window", ["astar", "tree", "pso", "multistart"]],
+    ["Bend twice", "Two gaps on opposite sides: a wrong first turn cannot be repaired by small steps.", "slalom", ["bfgs", "multistart", "astar", "tree_polish"]],
+  ],
+  maze: [
+    ["Fewest steps or cheapest", "Breadth-first and greedy walk straight into the mud, which costs five times as much. Dijkstra and A* go around.", "swamp", ["bfs", "greedy", "dijkstra", "astar"]],
+    ["Known map or learned map", "A* can look at any cell. Ants and Q-learning have to walk there first.", "labyrinth", ["astar", "dfs", "ants", "q_learning"]],
+  ],
+  tsp: [
+    ["Four starting heats", "Annealing four times, from almost frozen to far too hot. The surprise: over 24 seeds the averages differ by only about one per cent, because all of them end up cold.", "clusters", ["annealing", "annealing", "annealing", "annealing"], [{ heat: .05 }, { heat: .3 }, {}, { heat: 20 }]],
+    ["Two opposite ideas", "A greedy tourist who never looks back, against a rubber band that starts with the whole picture.", "italy", ["nearest", "elastic_net", "two_opt", "ants"]],
+    ["No map, only distances", "The course matrix: random numbers, different in each direction. Untangling crossings makes no sense here.", "course", ["nearest", "two_opt", "annealing", "ants"]],
+  ],
+  harvest: [
+    ["Two tables, two rules", "Ants and the policy gradient keep the same table of odds. One adds scent, the other follows a derivative.", "sites", ["ants", "policy_gradient", "greedy_value", "random"]],
+    ["A longer battery", "With more range the greedy rule catches up, but not all the way.", "long", ["greedy_value", "hill_climb", "annealing", "ants"]],
+  ],
+};
+function labs() {
+  $("labs").replaceChildren(...(REPLAY ? [] : [el("span", { textContent: "Try" })]), ...(REPLAY ? [] : LABS[K]).map((lab, n) => {
+    const [title, , preset, methods, params] = lab, b = el("button", { textContent: title, ariaPressed: String(S[K].lab === n) });
+    b.onclick = () => { const s = S[K]; s.lab = n; s.draft = null; s.spec = { kind: K, preset }; s.methods = [...methods]; s.params = structuredClone(params || [{}, {}, {}, {}]); s.budget = catalog.budgets[K]; buildPanels(); labs(); $("budget").value = s.budget; $("preset").value = preset; solve([0, 1, 2, 3], true).then(() => { if (s === S[K] && s.P.spec) { s.draft = null; buildFields(); drawEditor(); } }); };
+    return b;
+  }));
+}
+function about() { const P = S[K].P; $("title").textContent = P.title; $("hint").textContent = (S[K].lab != null && LABS[K][S[K].lab][1]) || P.hint || ""; const flat = !solid() || !GL.ready(); $("key").textContent = [KEY[K][flat ? 1 : 0] || KEY[K][0], !flat && "Drag a panel to turn all four.", !REPLAY && TOUCH[K]].filter(Boolean).join(" "); $("flat").hidden = !(K === "landscape" || K === "maze"); $("flat").textContent = S[K].flat ? "3D" : "2D"; $("flat").ariaLabel = S[K].flat ? "Show in 3D" : "Show flat"; }
 function show(kind) {
   K = kind; job++; const s = S[K];
   document.querySelectorAll("#tabs a").forEach(a => KINDS[a.hash.slice(1)] === K ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  buildPanels(); if (!REPLAY) buildEditor(); say("");
+  buildPanels(); labs(); if (!REPLAY) buildEditor(); say("");
   if (s.P) about(); top_ = longest(); restart(); refresh(); averages(); save();
   if (!REPLAY && s.runs.some(r => !r)) solve(s.runs.flatMap((r, i) => r ? [] : [i]), s.stale);
   s.stale = false;
@@ -397,7 +472,26 @@ $("play").onclick = () => { if (clock >= 1) { clock = 0; shown = []; } playing =
 $("time").oninput = () => { playing = false; clock = $("time").value / 1000; paint(); };
 const jump = way => { playing = false; const e = effortAt(clock), next = runs().filter(Boolean).map(R => R.frames[Math.max(0, Math.min(R.frames.length - 1, frameAt(R, e + 1e-6) + way))].e).filter(v => way > 0 ? v > e + 1e-6 : v < e - 1e-6); if (next.length) clock = Math.max(0, Math.min(1, Math.log(Math.max(1, way > 0 ? Math.min(...next) : Math.max(...next))) / Math.log(top_) + 1e-9)); paint(); };
 $("back").onclick = () => jump(-1); $("ahead").onclick = () => jump(1);
-$("preset").onchange = () => { const s = S[K]; remember(); s.draft = null; s.spec = { kind: K, preset: $("preset").value }; solve([0, 1, 2, 3], true).then(() => { if (s === S[K]) { s.draft = null; buildFields(); drawEditor(); } }); };
+$("preset").onchange = () => { const s = S[K]; remember(); s.lab = null; labs(); s.draft = null; s.spec = { kind: K, preset: $("preset").value }; solve([0, 1, 2, 3], true).then(() => { if (s === S[K]) { s.draft = null; buildFields(); drawEditor(); } }); };
+$("flat").onclick = () => { S[K].flat = !S[K].flat; about(); shown = []; paint(); save(); };
+{ // turning and clicking the panels; one camera serves all of them
+  const box = $("panels"); let from = null;
+  box.addEventListener("pointerdown", ev => { if (ev.target.tagName !== "CANVAS") return; from = { x: ev.clientX, y: ev.clientY, az: GL.view.az, tilt: GL.view.tilt, moved: false, c: ev.target }; });
+  addEventListener("pointermove", ev => {
+    if (!from || !solid()) return; const dx = ev.clientX - from.x, dy = ev.clientY - from.y; if (!from.moved && Math.hypot(dx, dy) < 6) return;
+    if (!from.moved) { from.moved = true; if (!GL.touched) { GL.touched = true; from.az += GL.view.sway; GL.view.sway = 0; } }
+    GL.view.az = from.az - dx * .008; GL.view.tilt = Math.max(.12, Math.min(1.4, from.tilt - dy * .006)); GL.turning = true;
+  });
+  addEventListener("pointercancel", () => from = null);
+  addEventListener("pointerup", ev => { const f = from; from = null; if (!f || f.moved || REPLAY || !TOUCH[K]) return; const b = f.c.getBoundingClientRect(); press((ev.clientX - b.left) / b.width, (ev.clientY - b.top) / b.height, b); });
+  function press(u, v, b) {
+    const at = solid() && GL.ready() ? GL.pick(u, v, b.width, b.height) : [u, v]; if (!at) return; remember(); const d = editable();
+    if (K === "landscape") { const [lo, hi] = S[K].P.bounds; d.start = [lo + at[0] * (hi - lo), lo + (1 - at[1]) * (hi - lo)]; }
+    else { const rows = d.text.split("\n").map(r => [...r]), j = at[1] * rows.length | 0, i = at[0] * rows[0].length | 0, old = rows[j][i]; if (/[SEG]/i.test(old)) return; rows[j][i] = old === "#" ? "." : "#"; d.text = rows.map(r => r.join("")).join("\n"); }
+    drawEditor(); commit();
+  }
+  new IntersectionObserver(e => stageSeen = e[0].isIntersecting).observe(box);
+}
 $("budget").onchange = () => { S[K].budget = +$("budget").value; solve(); };
 $("seed").onchange = () => { S[K].seed = Math.max(0, Math.floor(+$("seed").value) || 0); solve(); };
 $("run").onclick = () => { S[K].seed = Math.floor(Math.random() * 1e6); $("seed").value = S[K].seed; solve(); };
@@ -412,7 +506,7 @@ document.fonts?.ready.then(redraw);
 (async () => {
   readColours();
   if (REPLAY) {
-    K = REPLAY.problem.kind; document.body.classList.add("replay"); S[K] = { P: REPLAY.problem, runs: REPLAY.runs, methods: REPLAY.runs.map(r => r.method), params: {} };
+    K = REPLAY.problem.kind; document.body.classList.add("replay"); S[K] = { P: REPLAY.problem, runs: REPLAY.runs, methods: REPLAY.runs.map(r => r.method), params: REPLAY.runs.map(() => ({})), flat: false };
     buildPanels(); REPLAY.runs.forEach((r, i) => panel(i).querySelector(".picture").textContent = r.picture);
     about(); top_ = longest(); refresh(); requestAnimationFrame(tick); return;
   }
@@ -424,8 +518,8 @@ document.fonts?.ready.then(redraw);
   for (const k of Object.values(KINDS)) {
     const was = old.kinds?.[k], known = (was?.methods || []).every(m => catalog.methods[k].some(c => c.key === m)) && was?.methods?.length === 4;
     const first = { kind: k, preset: k === "landscape" ? "rastrigin" : Object.keys(catalog.presets[k])[0] };
-    S[k] = { spec: was?.spec || first, methods: known ? was.methods : [...catalog.starters[k]], params: was?.params || {}, budget: was?.budget || catalog.budgets[k], seed: was?.seed || 0, runs: [null, null, null, null], undo: [] };
-    const same = JSON.stringify([S[k].spec, S[k].methods, S[k].budget, S[k].seed]) === JSON.stringify([first, catalog.starters[k], catalog.budgets[k], 0]) && !Object.values(S[k].params).some(p => Object.keys(p).length);
+    S[k] = { spec: was?.spec || first, methods: known ? was.methods : [...catalog.starters[k]], params: Array.isArray(was?.params) && known ? was.params : [{}, {}, {}, {}], budget: was?.budget || catalog.budgets[k], seed: was?.seed || 0, runs: [null, null, null, null], undo: [], flat: !!was?.flat };
+    const same = JSON.stringify([S[k].spec, S[k].methods, S[k].budget, S[k].seed]) === JSON.stringify([first, catalog.starters[k], catalog.budgets[k], 0]) && !S[k].params.some(p => Object.keys(p).length);
     if (hosted) { const rec = await get(`start-${k}.json`); S[k].P = rec.problem; if (same) S[k].runs = rec.runs; else S[k].stale = true; } // recorded with the same solvers, so there is something to watch while Python loads
     else S[k].P = await Engine.ask({ op: "describe", problem: S[k].spec }).catch(async () => { S[k].spec = first; return Engine.ask({ op: "describe", problem: first }); });
   }

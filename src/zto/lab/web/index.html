@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Search lab</title>
-<meta name="claude:search" content="An interactive optimization lab. Pick or draw a problem (a surface, a maze, a round trip between cities, or a resource-collecting trip with a limited battery), choose four search methods and watch them work side by side at equal effort. Shows gradient descent, annealing, genetic algorithms, ants, CMA-ES, A* and more, with charts of progress and of the path through the solution space.">
+<meta name="claude:search" content="An interactive 3D optimization lab. Pick or draw a problem (a surface, a drone flight through a city, a maze, a round trip between cities, or a resource-collecting trip with a limited battery), choose four search methods and watch them work side by side at equal effort. Shows gradient descent, annealing, genetic algorithms, ants, CMA-ES, A* and more, with charts of progress and of the path through the solution space.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="engine" content="server">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
@@ -13,7 +13,7 @@
 <header>
   <h1>Search lab</h1>
   <nav id="tabs" aria-label="Kind of problem">
-    <a href="#surface">Surface</a><a href="#maze">Maze</a><a href="#tour">Round trip</a><a href="#harvest">Harvest</a>
+    <a href="#surface">Surface</a><a href="#flight">Flight</a><a href="#maze">Maze</a><a href="#tour">Round trip</a><a href="#harvest">Harvest</a>
   </nav>
   <p id="engine" role="status"></p>
 </header>
@@ -22,6 +22,7 @@
   <div class="top">
   <section class="stage" aria-label="Methods at work">
     <div class="about"><h2 id="title"></h2><p id="hint"></p></div>
+    <div class="labs seg" id="labs" aria-label="Experiments"></div>
     <div class="panels" id="panels"></div>
     <p class="key" id="key"></p>
     <div class="transport">
@@ -30,6 +31,7 @@
       <button id="ahead" aria-label="One frame ahead">+1</button>
       <input id="time" type="range" min="0" max="1000" value="0" aria-label="Effort spent so far">
       <output id="spent"></output>
+      <button id="flat" hidden></button>
       <select id="speed" aria-label="Playback speed"><option value="0.35">Slow</option><option value="1" selected>Normal</option><option value="3">Fast</option></select>
     </div>
   </section>
@@ -66,7 +68,9 @@
   </section>
 </main>
 <div id="tip" hidden></div>
+<script src="three.min.js"></script>
 <script src="draw.js"></script>
+<script src="gl.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

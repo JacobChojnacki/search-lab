@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 WEB = Path(__file__).parent / "web"
+SCRIPTS = ("three.min.js", "draw.js", "gl.js", "app.js")
 
 
 def _safe(value) -> str:
@@ -17,6 +18,6 @@ def replay_page(report) -> str:
     page = (WEB / "index.html").read_text(encoding="utf-8")
     data = _safe({"problem": report.problem, "runs": report.runs})
     page = page.replace('<link rel="stylesheet" href="style.css">', f"<style>{(WEB / 'style.css').read_text(encoding='utf-8')}</style>")
-    scripts = "".join((WEB / name).read_text(encoding="utf-8") for name in ("draw.js", "app.js"))
-    return page.replace('<script src="draw.js"></script>\n<script src="app.js"></script>',
-                        f"<script>window.REPLAY={data}</script>\n<script>{scripts}</script>")
+    scripts = "\n".join((WEB / name).read_text(encoding="utf-8") for name in SCRIPTS)
+    tags = "\n".join(f'<script src="{name}"></script>' for name in SCRIPTS)
+    return page.replace(tags, f"<script>window.REPLAY={data}</script>\n<script>{scripts}</script>")

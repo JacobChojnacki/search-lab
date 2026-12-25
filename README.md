@@ -1,80 +1,121 @@
-# TSP and the search lab
+# Search lab
 
-Course code for the travelling salesman problem, plus a lab in which you can **watch** search methods work on the same
-problem side by side: gradient descent, annealing, evolution, swarms, ants, reinforcement learning and graph search.
+**Four search methods, one problem, equal effort. Watch who finds the way.**
 
-![Four methods in the trap maze](Images/search_lab.png)
+![A drone has to cross a walled city. Gradient descent and CMA-ES get stuck in the wall, A* and a random tree find the window](Images/flight.gif)
 
-## Quick start
+A wall up to the ceiling, one small window. Gradient descent (A) pushes against the wall for ever. A\* (C) fills the air
+with cubes until it leaks through. The winner (D) lets a random tree find the window and a gradient round the corners.
+
+This is an interactive lab for optimization and search, from gradient descent to ant colonies, written in plain Python
+with a 3D page on top. Draw your own maze, city or map, type your own function, and see what each method does with it.
 
 ```bash
-uv venv && uv pip install -e .        # or: python -m venv .venv && .venv/bin/pip install -e .
-uv run zto lab                        # the interactive lab, on your machine
-uv run zto solve examples/problems/my_maze.txt -m gradient,astar,q_learning -o maze.html
-uv run zto solve examples/problems/cities.csv          # x, y or name, x, y
-uv run zto solve examples/problems/sites.csv           # x, y, value: collect resources on a limited battery
-uv run zto solve "sin(3*x)*cos(3*y) + 0.1*(x^2+y^2)"   # any formula in x and y
-uv run zto list                       # all methods and ready-made problems
+git clone https://github.com/JacobChojnacki/TSP && cd TSP
+uv venv && uv pip install -e .
+uv run zto lab
 ```
 
-A maze is a text file: `#` wall, `.` or space floor, `~` mud (costs 5), `S` start, `E` exit. From Python:
+## Five worlds
+
+<table>
+<tr>
+<td width="50%"><img src="Images/surface.gif" alt="Gradient descent with four learning rates on the same valley"><br>
+<b>Surface.</b> The same gradient descent with four learning rates: too timid, safe, rattling but fastest, exploding. Click anywhere to drop the ball there, or type your own formula.</td>
+<td width="50%"><img src="Images/maze.gif" alt="Four methods in a maze with a pocket"><br>
+<b>Maze.</b> The exit is right behind the wall. Whoever only looks at the distance walks into the pocket. Click to build and break walls.</td>
+</tr>
+<tr>
+<td><img src="Images/tour.gif" alt="Elastic net, 2-opt, annealing and ants on forty cities"><br>
+<b>Round trip.</b> The travelling salesman as a rubber band, a tangled string, a cooling metal and an ant colony.</td>
+<td><img src="Images/harvest.gif" alt="Collecting resources on a limited battery"><br>
+<b>Harvest.</b> Collect as much as the battery allows and get home. Taking the best value next costs a quarter of the harvest.</td>
+</tr>
+</table>
+
+The fifth is the **flight** above: six waypoints, 18 numbers, one smooth curve. Draw buildings from above, set their
+height, and let the drones find a way.
+
+## What you can do with it
+
+* **Turn all four panels at once** by dragging one. Scrub through time, step by step, at equal effort.
+* **One-click experiments** set up a comparison and say what to look for: *Four learning rates*, *Stuck in the wall*,
+  *Fewest steps or cheapest*, *Two tables, two rules*.
+* **See the solution space:** one chart shows progress against effort, another where each method has been, by distance from
+  the best known answer.
+* **Bring your own problem**, in the page or from the command line:
+
+```bash
+uv run zto solve examples/problems/my_maze.txt -m gradient,astar,q_learning -o maze.html
+uv run zto solve examples/problems/cities.csv          # x, y or name, x, y
+uv run zto solve examples/problems/sites.csv           # x, y, value
+uv run zto solve examples/problems/city.csv            # x, y, width, depth, height: a city to fly through
+uv run zto solve "sin(3*x)*cos(3*y) + 0.1*(x^2+y^2)"   # any formula in x and y
+uv run zto list                                        # all methods and ready-made problems
+```
+
+A maze is a text file: `#` wall, `.` or space floor, `~` mud (costs 5), `S` start, `E` exit. `-o` writes a replay that opens
+anywhere, without Python. The same from code:
 
 ```python
 from zto.lab import Maze, compare, load
 
 report = compare(load("maze.txt"), ["gradient", "potential", "astar", "q_learning"])
 print(report.table())
-report.save_html("maze.html")                          # a self-contained replay, opens anywhere
+report.save_html("maze.html")
 
 Maze.from_matrix(grid, start=(0, 0), exit=(9, 9))      # 0/1 array, 1 = wall
 ```
 
-## What there is to compare
-
-| Problem | One unit of effort | Methods |
-|---|---|---|
-| Surface | one function evaluation (a gradient costs 4) | gradient descent, momentum, Adam, BFGS, annealing, hill climbing, genetic, particle swarm, CMA-ES, random |
-| Maze | one cell examined | gradient descent on distance, descent on a potential, A*, Dijkstra, breadth-first, depth-first, greedy, Q-learning, ants, annealing, hill climbing, genetic, random |
-| Round trip (TSP) | one tour or neighbour scored | elastic net, policy gradient, 2-opt, iterated local search, annealing, hill climbing, genetic, ants, nearest neighbour, random |
-| Harvest | one trip scored | policy gradient, greedy, annealing, hill climbing, genetic, ants, random |
-
-Gradient descent needs a slope, and tours or mazes have none. The lab shows three ways to give them one: relax the
-solution (elastic net: a rubber band instead of a tour), change the landscape (a potential without false valleys in the
-maze), or descend on the probabilities of choices instead of the choices themselves (policy gradient).
-
 ## What the averages say
 
-From `examples/benchmark.py`, 20 seeds each:
+One run of a random method proves nothing, so `examples/benchmark.py` repeats everything with 20 seeds.
 
-* **Surfaces.** On smooth valleys BFGS always arrives. On the bumpy ones plain gradient descent, momentum and Adam reach
-  the lowest point in 0 % of runs from random starts, the genetic algorithm in 80 to 100 %.
-* **Dimensions.** On a narrow bowl CMA-ES needs 122 evaluations in 2 dimensions and momentum 626. In 64 dimensions it is
-  3432 against 1966. The comparison charges 4 evaluations per gradient whatever the dimension, as with backpropagation.
-* **Mazes.** A* examines 110 to 225 cells and is exact. Q-learning ends at the same path but uses its whole budget of
-  40 000, because it has to discover the map by walking.
-* **Harvest.** The greedy rule brings home 67 to 81 % of the best known value, the ants 98 to 100 %.
+| | Finding | Numbers |
+|---|---|---|
+| **Flight** | Search finds the way, the gradient shapes it | Tree, then gradient: 99 to 100 % of the best known quality in all three cities. Gradient descent alone: 0 %, 71 %, 0 % |
+| **Surface** | On bumps the slope lies | Gradient descent, momentum and Adam reach the lowest point in 0 % of runs. BFGS started again and again: 75 to 100 %. Genetic algorithm: 80 to 100 % |
+| **Dimensions** | Gradients win when there are many | Evaluations to the bottom of a narrow bowl, CMA-ES against momentum: 122 to 626 in 2 dimensions, 3432 to 1966 in 64 |
+| **Maze** | Knowing the map beats learning it | A\* examines 110 to 225 cells. Q-learning finds the same path with its whole budget of 40 000 |
+| **Harvest** | Greed is expensive | Greedy rule: 67 to 81 % of the best known harvest. Ants: 98 to 100 % |
 
-Reference values are exact for mazes, known surfaces and tours up to 11 cities. Otherwise they are the best solution
-found by a long separate search, and are called "best known".
+A gradient is charged as 4 evaluations in every dimension, as with backpropagation. Reference values are exact for mazes,
+known surfaces and tours up to 11 cities. Otherwise they are the best solution of a long separate search, and are called
+"best known".
+
+## Gradient descent where there is no gradient
+
+Tours and mazes have no slope. The lab shows four ways to get one:
+
+| Idea | Method | Picture |
+|---|---|---|
+| Relax the solution | Elastic net (tours) | a rubber band instead of a list of cities |
+| Change the landscape | Descent on a potential (mazes) | let a current settle, then roll down it: no false valleys are left |
+| Descend on the odds | Policy gradient (tours, harvest) | the route has no derivative, the probability of each road does |
+| Let a search choose the valley | Tree, then gradient (flight) | a vine finds the gap, a ball rounds the corners |
 
 ## How it is built
 
 ```
 src/zto/lab/core.py        Problem, Method, Run: the effort meter and the frame recorder
 src/zto/lab/landscape.py   surfaces and the formula parser
+src/zto/lab/flight.py      3D flights: B-spline, distance to buildings, analytic gradient
 src/zto/lab/maze.py        mazes and maze generators
 src/zto/lab/routes.py      round trips, harvest, reference solvers
 src/zto/lab/methods/       one short function per method
 src/zto/lab/api.py         load, solve, compare, and the JSON interface of the page
-src/zto/lab/web/           the page: draw.js draws a frame, app.js does the rest
+src/zto/lab/web/           the page: gl.js draws in 3D, draw.js in 2D, app.js does the rest
 ```
 
 Problems and methods never see each other. They meet in a `Run`, which counts effort, remembers the best solution and
-keeps a frame for every 2.5 % more effort. That is why annealing is written once and solves all four problems.
-`examples/own_method.py` adds a new method in one function. Put it in `src/zto/lab/methods/` (and import it there) to have it in the lab.
+keeps a frame for every 2.5 % more effort. That is why annealing is written once and solves all five problems, and why the
+flight could use every gradient method without a change to any of them. `examples/own_method.py` adds a new method in one
+function. Put it in `src/zto/lab/methods/` (and import it there) to have it in the lab.
 
-The lab has no dependencies beyond Python. `scripts/build_site.py` builds a static version in which the same package runs
-inside the browser. Tests: `uv pip install -e ".[test]" && uv run pytest`.
+The lab needs nothing beyond Python; the page ships with [three.js](https://threejs.org) (MIT). `scripts/build_site.py`
+builds a static version in which the same package runs inside the browser through WebAssembly, and
+`.github/workflows/demo.yml` puts it on GitHub Pages once Pages is switched on for the repository. The animations above are
+filmed from real runs by `scripts/film.py`. Tests: `uv pip install -e ".[test]" && uv run pytest`.
 
 ## Course code
 

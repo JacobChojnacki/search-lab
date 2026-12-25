@@ -5,11 +5,11 @@ import random
 
 import pytest
 
-from zto.lab import Harvest, Landscape, Maze, Run, Tour, compare, load, methods_for, solve
+from zto.lab import Flight, Harvest, Landscape, Maze, Run, Tour, compare, load, methods_for, solve
 from zto.lab.api import PRESETS, catalog, from_spec, handle
 from zto.lab.landscape import LANDSCAPES, compile_expression
 
-EVERY = [(kind, name, m.key) for kind, name in [("landscape", "rastrigin"), ("maze", "trap"), ("maze", "muddy"), ("tsp", "italy"),
+EVERY = [(kind, name, m.key) for kind, name in [("landscape", "rastrigin"), ("flight", "window"), ("maze", "trap"), ("maze", "muddy"), ("tsp", "italy"),
                                                ("tsp", "course"), ("harvest", "sites")]
          for m in methods_for(load(name))]
 
@@ -41,6 +41,9 @@ def test_every_method_reports_honestly(kind, name, key):
         assert sum(math.dist(a, b) for a, b in zip(stops, stops[1:])) <= problem.range_limit + 1e-9
         assert len(set(trip)) == len(trip)
         assert problem.total - sum(problem.values[i] for i in trip) == pytest.approx(run["cost"], abs=2e-3)
+    elif kind == "flight":
+        assert run["best"][0] == pytest.approx(problem.a) and run["best"][-1] == pytest.approx(problem.b)
+        assert run["score"] == "Hits a building" or run["cost"] >= 0.99 * problem.reference()
     elif kind == "maze":
         assert is_path(problem, run["best"])
         if run["best"][-1] == problem.exit:
@@ -153,4 +156,42 @@ def test_replay_page_is_self_contained(tmp_path):
     maze = Maze("#####\n#S.E#\n#####", title="</script><script>alert(1)</script>")
     page = compare(maze, ["astar"]).save_html(tmp_path / "r.html").read_text(encoding="utf-8")
     assert "alert(1)</script>" not in page
-    assert 'src="app.js"' not in page and "style.css" not in page
+    assert '<script src=' not in page and "style.css" not in page
+
+
+def test_flight_gradient_matches_finite_differences():
+    problem, rng, h = load("downtown"), random.Random(0), 1e-5
+    for _ in range(4):
+        x = problem.random(rng)
+        for i, slope in enumerate(problem.gradient(x)):
+            up, down = list(x), list(x)
+            up[i] += h
+            down[i] -= h
+            assert slope == pytest.approx((problem.cost(up) - problem.cost(down)) / (2 * h), abs=1e-4)
+
+
+@pytest.mark.parametrize("name", PRESETS["flight"])
+def test_best_known_flights_touch_nothing(name):
+    problem = load(name)
+    problem.reference()
+    assert not problem.collides(problem._best)
+    assert min(problem.gap(p)[0] for p in problem.curve(problem._best, problem._fine)) > 0
+
+
+def test_only_a_search_finds_the_window():
+    runs = {r["method"]: r for r in compare(load("window"), ["gradient", "tree_polish"]).runs}
+    assert runs["gradient"]["score"] == "Hits a building" and not runs["gradient"]["solved"]
+    assert runs["tree_polish"]["solved"]
+
+
+def test_a_new_city_gets_a_reference_and_bad_ones_are_refused():
+    problem = Flight([[40, 20, 20, 60, 50]])
+    assert problem.reference() > 92 and not problem.collides(problem._best)
+    for bad in ([[0, 40, 20, 20, 30]], [[40, 40, -5, 5, 5]], [[1, 2, 3]]):
+        with pytest.raises(ValueError):
+            Flight(bad)
+
+
+def test_learning_rate_can_be_too_high():
+    assert solve(load("bowl"), "gradient", rate=6)["solved"]
+    assert solve(load("bowl"), "gradient", rate=24)["cost"] > 100

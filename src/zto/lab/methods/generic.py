@@ -5,7 +5,7 @@ import math
 
 from zto.lab.core import Param, method
 
-ALL = ("landscape", "tsp", "harvest", "maze")
+ALL = ("landscape", "flight", "tsp", "harvest", "maze")
 
 
 @method("random", "Random search", "no memory", ALL, "Throwing darts blindfolded and keeping the best throw.")
@@ -18,7 +18,7 @@ def random_search(problem, run):
 @method("hill_climb", "Hill climbing", "local", ALL, "A hiker in fog who only ever takes steps that go down.",
         (Param("step", "Step size", 0.15, 0.02, 1, log=True),))
 def hill_climb(problem, run, step=0.15):
-    x = problem.random(run.rng) if problem.kind != "landscape" else problem.start
+    x = problem.random(run.rng) if not problem.continuous else problem.start
     cost, failures = run.evaluate(x), 0
     while True:
         y = problem.neighbour(x, run.rng, step)
@@ -44,7 +44,7 @@ COOLING = {
         (Param("heat", "Starting heat", 1.0, 0.05, 20, log=True),
          Param("cooling", "Cooling", "geometric", choices=tuple(COOLING))))
 def annealing(problem, run, heat=1.0, cooling="geometric"):
-    x = problem.random(run.rng) if problem.kind != "landscape" else problem.start
+    x = problem.random(run.rng) if not problem.continuous else problem.start
     cost = run.evaluate(x)
     # Heat only means something relative to the size of a typical worsening, so measure that first.
     climbs = []
@@ -77,7 +77,7 @@ def genetic(problem, run, population=40, mutation=0.4):
     elite, generation = max(1, population // 10), 0
     while True:
         pool.sort(key=lambda member: member[0])
-        points = [problem.view(x) for _, x in pool] if run.due and problem.kind == "landscape" else None
+        points = [problem.sketch(x) for _, x in pool[::2]] if run.due and problem.continuous else None
         spread = pool[population // 2][0] - pool[0][0]
         run.frame(pool[0][1], pool[0][0], f"generation {generation}, median is {spread:.3g} behind the best", p=points)
 

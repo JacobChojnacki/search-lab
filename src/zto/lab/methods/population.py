@@ -6,7 +6,7 @@ import math
 from zto.lab.core import Param, method
 
 
-@method("pso", "Particle swarm", "population", ("landscape",),
+@method("pso", "Particle swarm", "population", ("landscape", "flight"),
         "A flock looking for food: every bird is pulled to its own best spot and to the flock's.",
         (Param("particles", "Particles", 24, 5, 80, integer=True), Param("inertia", "Inertia", 0.72, 0.2, 0.95)))
 def particle_swarm(problem, run, particles=24, inertia=0.72, pull=1.49):
@@ -18,7 +18,7 @@ def particle_swarm(problem, run, particles=24, inertia=0.72, pull=1.49):
         lead_cost, lead = min(own, key=lambda item: item[0])
         speed = sum(math.hypot(*v) for v in vs) / particles / problem.span
         run.frame(lead, lead_cost, f"average speed {100 * speed:.1f}% of the map per step",
-                  p=[problem.view(x) for x in xs] if run.due else None)
+                  p=[problem.sketch(x) for x in xs] if run.due else None)
         for i, x in enumerate(xs):
             vs[i] = [max(-reach, min(reach, inertia * v + pull * rng.random() * (o - a) + pull * rng.random() * (b - a)))
                      for v, a, o, b in zip(vs[i], x, own[i][1], lead)]
@@ -28,7 +28,7 @@ def particle_swarm(problem, run, particles=24, inertia=0.72, pull=1.49):
                 own[i] = (cost, xs[i])
 
 
-@method("cma_es", "CMA-ES", "population", ("landscape",),
+@method("cma_es", "CMA-ES", "population", ("landscape", "flight"),
         "A cloud of samples that stretches along the valley, turns with it and shrinks onto the bottom.",
         (Param("spread", "Starting spread", 0.3, 0.02, 0.6, log=True),
          Param("offspring", "Samples per step", 12, 6, 60, integer=True)))
@@ -37,7 +37,7 @@ def cma_es(problem, run, spread=0.3, offspring=12):
     n = problem.dim
     lam = max(offspring, 4 + int(3 * math.log(n)))
     while True:
-        _one_cloud(problem, run, spread * problem.span, lam)
+        _one_cloud(problem, run, spread * problem.spread * problem.span, lam)
         lam *= 2  # collapsed: restart elsewhere with twice the samples, which sees past more false valleys
 
 
@@ -69,7 +69,7 @@ def _one_cloud(problem, run, sigma, lam):
         cloud.sort(key=lambda item: item[0])
         if run.due:
             run.frame(cloud[0][1], cloud[0][0], f"cloud radius {100 * sigma / problem.span:.2g}% of the map",
-                      p=[problem.view(item[1]) for item in cloud], o=_ellipse(mean, sigma, cov) if n == 2 else None)
+                      p=[problem.sketch(item[1]) for item in cloud[:24]], o=_ellipse(mean, sigma, cov) if n == 2 else None)
         top = cloud[:mu]
         y_w = [sum(w * item[2][i] for w, item in zip(weights, top)) for i in idx]
         z_w = [sum(w * item[3][i] for w, item in zip(weights, top)) for i in idx]

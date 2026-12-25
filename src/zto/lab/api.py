@@ -10,6 +10,7 @@ from pathlib import Path as File
 
 from zto.lab import methods as _register  # noqa: F401
 from zto.lab.core import METHODS, BudgetExhausted, Method, Problem, Run
+from zto.lab.flight import Flight, city
 from zto.lab.landscape import Landscape
 from zto.lab.maze import Maze, carve
 from zto.lab.presets import PRESETS, STARTERS, cities, sites
@@ -51,13 +52,16 @@ def solve(problem: Problem, method: str = "auto", budget: int | None = None, see
         run.frame(run.best, run.best_cost, reason, force=True)
     else:
         run.frames.append({**(run.frames[-1] if run.frames else {"b": None, "c": None}), "e": run.used, "n": reason})
-    solved = run.best is not None and run.best_cost <= run._target
+    solved, score = run.best is not None and run.best_cost <= run._target, "No solution"
+    if run.best is not None:
+        crashed = problem.kind == "flight" and problem.collides(run.best)
+        score, solved = ("Hits a building", False) if crashed else (problem.score(run.best_cost), solved)
     return {
         "method": key, "title": chosen.title, "family": chosen.family, "picture": chosen.picture,
         "params": {p.name: params.get(p.name, p.default) for p in chosen.params}, "seed": seed, "budget": run.budget,
         "effort": run.used, "reason": reason, "cost": None if run.best is None else run.best_cost,
-        "best": None if run.best is None else problem.view(run.best), "solved": solved, "solvedAt": run.solved_at,
-        "score": "No solution" if run.best is None else problem.score(run.best_cost), "frames": run.frames,
+        "best": None if run.best is None else problem.view(run.best), "solved": solved, "solvedAt": run.solved_at if solved else None,
+        "score": score, "frames": run.frames,
     }
 
 
@@ -101,7 +105,7 @@ def from_spec(spec: dict) -> Problem:
             return PRESETS[kind][rest["preset"]][1]()
         except KeyError:
             raise ValueError(f"no preset '{rest['preset']}' for {kind}") from None
-    builders = {"landscape": Landscape, "maze": Maze, "tsp": Tour, "harvest": Harvest}
+    builders = {"landscape": Landscape, "flight": Flight, "maze": Maze, "tsp": Tour, "harvest": Harvest}
     if kind not in builders:
         raise ValueError(f"unknown kind of problem: {kind}. Use one of {', '.join(builders)}")
     return builders[kind](**rest)
@@ -157,9 +161,11 @@ def parse_points(text: str, title=None) -> Problem:
         return Tour(table, names=names, title=title or "Your cities")
     if len(table[0]) == 3:
         return Harvest([row[:2] for row in table], [row[2] for row in table], title=title or "Your sites")
+    if len(table[0]) in (5, 6) and len(table[0]) != len(table):
+        return Flight(table, title=title or "Your city")
     if len(table[0]) == len(table):
         return Tour(matrix=table, names=names, title=title or "Your matrix")
-    raise ValueError("expected 2 columns (cities), 3 columns (sites with a value) or a square distance matrix")
+    raise ValueError("expected 2 columns (cities), 3 (sites with a value), 5 (buildings: x, y, width, depth, height) or a square distance matrix")
 
 
 def catalog() -> dict:
@@ -169,7 +175,7 @@ def catalog() -> dict:
         info = {k: v for k, v in asdict(m).items() if k not in {"fn", "kinds"}}
         methods.setdefault(kind, []).append(info)
     presets = {kind: {key: title for key, (title, _) in group.items()} for kind, group in PRESETS.items()}
-    budgets = {"landscape": Landscape.budget, "maze": Maze.budget, "tsp": Tour.budget, "harvest": Harvest.budget}
+    budgets = {"landscape": Landscape.budget, "flight": Flight.budget, "maze": Maze.budget, "tsp": Tour.budget, "harvest": Harvest.budget}
     return {"methods": methods, "presets": presets, "starters": STARTERS, "budgets": budgets}
 
 
@@ -177,6 +183,8 @@ def _make(kind, size, seed, **options):
     if kind == "maze":
         size = min(61, max(9, int(size)))
         return carve(size, round(size * 0.66), options.get("loops", 0.08), options.get("mud", 0.0), seed)
+    if kind == "flight":
+        return city(min(7, max(2, int(size))), seed, "Random city", "One tower per block, tallest in the middle.")
     if kind == "tsp":
         return cities(min(80, max(5, int(size))), seed, options.get("shape", "scattered"))
     return sites(min(70, max(5, int(size))), seed)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import random
 
+from zto.lab.flight import city, slalom, window
 from zto.lab.landscape import LANDSCAPES, Landscape
 from zto.lab.maze import Maze, carve, swamp, trap
 from zto.lab.routes import Harvest, Tour
@@ -65,11 +66,20 @@ def sites(n=30, seed=3, reach=1.9, best=None) -> Harvest:
 BEST = {
     "sites": [9, 6, 16, 10, 19, 17, 27, 4, 11, 23, 26, 20, 18, 8, 28, 15],
     "long": [14, 18, 20, 26, 23, 11, 4, 27, 17, 19, 22, 10, 16, 6, 9, 24, 3, 13, 2, 7, 5, 29, 8, 28, 15],
+    # waypoints of the best flights out of 30 long runs, the best six of which lie within 0.3 % of each other
+    "window": [29.33, 64.25, 12.46, 35.27, 64.66, 14.43, 54.13, 66.75, 15.2, 54.57, 64.54, 14.46, 65.87, 47.37, 11.99, 86.74, 33.78, 9.39],
+    "downtown": [8.15, 58.76, 6.01, 29.58, 58.24, 6.01, 46.39, 56.75, 6.02, 63.68, 57.26, 6.01, 75.65, 55.56, 5.99, 89.06, 56.74, 6.0],
+    "slalom": [20.88, 61.08, 8.01, 26.68, 87.96, 7.98, 61.97, 49.03, 8.01, 57.76, 28.3, 7.98, 70.86, 21.28, 8.01, 82.13, 35.37, 7.98],
     "dense": [9, 36, 2, 25, 15, 1, 19, 42, 26, 21, 5, 41, 18, 7, 28, 22],
 }
 
 PRESETS = {
     "landscape": {name: (item[0], lambda name=name: Landscape(name)) for name, item in LANDSCAPES.items()},
+    "flight": {
+        "window": ("The window", lambda: window(BEST["window"])),
+        "downtown": ("Downtown", lambda: city(best=BEST["downtown"])),
+        "slalom": ("Slalom", lambda: slalom(BEST["slalom"])),
+    },
     "maze": {
         "trap": ("The trap", trap),
         "labyrinth": ("Labyrinth", lambda: carve(31, 21, 0.08, 0, 4, "Labyrinth", "Several routes, many dead ends.")),
@@ -93,6 +103,7 @@ PRESETS = {
 
 # What the page opens with: one representative of each way of searching.
 STARTERS = {
+    "flight": ["gradient", "cma_es", "astar", "tree_polish"],
     "landscape": ["gradient", "momentum", "annealing", "cma_es"],
     "maze": ["gradient", "potential", "astar", "q_learning"],
     "tsp": ["elastic_net", "two_opt", "annealing", "ants"],

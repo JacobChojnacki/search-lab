@@ -60,6 +60,7 @@ class Landscape(Problem):
     cost_label = "height"
     budget = 3000
     best_method = "cma_es"
+    continuous = True
     gradient_effort = 4
     """Price of one gradient, in evaluations. In two dimensions this is literal (central differences: 2 x 2). In n
     dimensions reverse-mode differentiation gives the whole gradient for a small constant number of evaluations, so the

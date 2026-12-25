@@ -14,13 +14,13 @@ function readColours() {
   C.dark = getComputedStyle(probe).color && C.bg !== "rgb(255, 255, 255)";
 }
 
-function fit(canvas, ratio) { // size the backing store to the screen; ratio = height / width
+function fit(canvas, ratio, solid) { // size the backing store to the screen; ratio = height / width
   const w = canvas.clientWidth || 300, h = Math.round(w * ratio), dpr = Math.min(2, devicePixelRatio || 1);
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); canvas.style.height = h + "px";
   }
   const g = canvas.getContext("2d");
-  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); g.lineJoin = g.lineCap = "round";
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); if (!solid) g.clearRect(0, 0, w, h); g.lineJoin = g.lineCap = "round";
   return [g, w, h];
 }
 function dot(g, x, y, r, fill, ring) {
@@ -110,7 +110,7 @@ function mazeEnds(g, s, P) {
     dot(g, x, y, r, t === "E" ? C.ink : C.bg, C.ink); g.fillStyle = t === "E" ? C.bg : C.ink; g.fillText(t, x, y + 1);
   }
 }
-function drawMaze(g, w, h, P, R, k, colour) {
+function drawMaze(g, w, h, P, R, k, colour, bare) {
   const f = R.frames[k], field = carried(R, "w", k), W = P.width, mid = (i, s) => [(i % W + .5) * s, ((i / W | 0) + .5) * s];
   if (!R._order) { R._order = new Map(); R.frames.forEach((fr, i) => (fr.s || []).forEach(c => R._order.has(c) || R._order.set(c, i))); }
   const s = mazeGround(g, w, h, P, s => {
@@ -125,7 +125,7 @@ function drawMaze(g, w, h, P, R, k, colour) {
     line(g, pts, alpha(C.bg, .8), Math.max(4, s * .42)); line(g, pts, colour, Math.max(2, s * .24));
     const [x, y] = pts[pts.length - 1]; dot(g, x, y, Math.max(3.5, s * .3), colour, C.bg);
   }
-  mazeEnds(g, s, P);
+  if (!bare) mazeEnds(g, s, P);
 }
 
 /* ---- round trip and harvest ---- */
@@ -176,5 +176,18 @@ function carried(R, key, k) {
   if (!R._carry[key]) { let at = -1; R._carry[key] = R.frames.map((f, i) => at = f[key] !== undefined ? i : at); }
   const i = R._carry[key][k]; return i < 0 ? null : R.frames[i][key];
 }
-const DRAW = { landscape: drawSurface, maze: drawMaze, tsp: drawTour, harvest: drawHarvest };
-const ratio = P => P.kind === "maze" ? P.height / P.width : P.kind === "landscape" ? (innerWidth < 641 ? .95 : .68) : innerWidth < 641 ? .95 : .64;
+/* ---- the city from above, for the editor and for browsers without WebGL ---- */
+function townMap(g, w, h, d, picked) {
+  const s = w / 100, t = h / 100; g.fillStyle = C.plane; g.fillRect(0, 0, w, h); g.textAlign = "center"; g.textBaseline = "middle";
+  d.buildings.forEach((b, i) => {
+    g.fillStyle = alpha(C.ink, .12 + .7 * Math.min(1, b[4] / 50)); g.fillRect(b[0] * s, b[1] * t, b[2] * s, b[3] * t);
+    if (i === picked) { g.strokeStyle = C.ink; g.lineWidth = 2.5; g.strokeRect(b[0] * s, b[1] * t, b[2] * s, b[3] * t); }
+    if (!b[5] && !(b[4] < 20 && d.buildings.some(q => q[5] && q[0] === b[0] && q[1] === b[1])) && b[2] * s > 22 && b[3] * t > 14) { g.fillStyle = b[4] > 24 ? C.bg : C.ink; g.font = '600 12px "Hanken Grotesk",sans-serif'; g.fillText(Math.round(b[4]), (b[0] + b[2] / 2) * s, (b[1] + b[3] / 2) * t + 1); }
+  });
+  for (const [p, name] of [[d.start, "S"], [d.goal, "E"]]) { dot(g, p[0] * s, p[1] * t, 10, name === "E" ? C.ink : C.bg, C.ink); g.font = '600 13px "Hanken Grotesk",sans-serif'; g.fillStyle = name === "E" ? C.bg : C.ink; g.fillText(name, p[0] * s, p[1] * t + 1); }
+}
+function drawFlight(g, w, h, P, R, k, colour) {
+  townMap(g, w, h, P); const f = R.frames[k], path = f.x || carried(R, "bx", k); if (path) line(g, path.map(p => [p[0] * w / 100, p[1] * h / 100]), colour, 3);
+}
+const DRAW = { flight: drawFlight, landscape: drawSurface, maze: drawMaze, tsp: drawTour, harvest: drawHarvest };
+const ratio = P => P.kind === "maze" ? Math.min(.8, P.height / P.width) : P.kind === "landscape" ? (innerWidth < 641 ? .95 : .68) : innerWidth < 641 ? .95 : .64;

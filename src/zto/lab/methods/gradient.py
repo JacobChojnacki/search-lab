@@ -5,7 +5,7 @@ import math
 
 from zto.lab.core import Param, method
 
-CONTINUOUS = ("landscape",)
+CONTINUOUS = ("landscape", "flight")
 RATE = Param("rate", "Learning rate", 1.0, 0.05, 30, log=True)
 
 
@@ -78,11 +78,28 @@ def adam(problem, run, rate=1.0, beta=0.9, beta2=0.999):
 @method("bfgs", "BFGS", "gradient", CONTINUOUS,
         "A surveyor: learns the curvature from past slopes and jumps to where the valley floor should be.")
 def bfgs(problem, run):
-    n, x = problem.dim, problem.start
+    return quasi_newton(problem, run, problem.start)
+
+
+@method("multistart", "Many gradient starts", "gradient", CONTINUOUS,
+        "Not one surveyor but a bus full of them, dropped off all over the map: one is bound to land in the right valley.")
+def multistart(problem, run):
+    """BFGS again and again from random places. The cheapest cure for local minima, and a hard one to beat."""
+    drops = 0
+    x = problem.start
+    while True:
+        drops += 1
+        quasi_newton(problem, run, x, f"start {drops}, ", patience=1e-4)
+        x = problem.random(run.rng)
+
+
+def quasi_newton(problem, run, x, note="", patience=0.0):
+    """BFGS with backtracking. `patience`: stop once a step gains less than this share of the cost."""
+    n = problem.dim
     cost, g = run.evaluate(x), _slope(problem, run, x)
     unit = _unit(problem, 0.03)
     inverse = [[unit * (i == j) for j in range(n)] for i in range(n)]  # estimate of the inverse Hessian
-    run.frame(x, cost, "start", force=True)
+    run.frame(x, cost, f"{note}start", force=True)
     while True:
         direction = [-sum(row[j] * g[j] for j in range(n)) for row in inverse]
         fall = sum(a * b for a, b in zip(direction, g))
@@ -101,14 +118,17 @@ def bfgs(problem, run):
                 return "no downhill step left: bottom of this valley"
         h = _slope(problem, run, y)
         s, d = [b - a for a, b in zip(x, y)], [b - a for a, b in zip(g, h)]
-        run.frame(y, c, f"step length {stride:.3g} of the predicted jump", g=[_norm(direction, k) for k in range(2)])
+        run.frame(y, c, f"{note}step length {stride:.3g} of the predicted jump", g=[_norm(direction, k) for k in range(2)])
         curve = sum(a * b for a, b in zip(s, d))
         if curve > 1e-12:
             hd = [sum(row[j] * d[j] for j in range(n)) for row in inverse]
             bend = (1 + sum(a * b for a, b in zip(d, hd)) / curve) / curve
             inverse = [[inverse[i][j] + bend * s[i] * s[j] - (hd[i] * s[j] + s[i] * hd[j]) / curve for j in range(n)]
                        for i in range(n)]
+        gain = cost - c
         x, cost, g = y, c, h
+        if gain < patience * abs(cost) + 1e-12 * patience:
+            return "the last step gained next to nothing"
 
 
 def _norm(vector, k):

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from zto.lab.api import STARTERS, catalog, compare, load  # noqa: E402
-from zto.lab.player import WEB  # noqa: E402
+from zto.lab.player import SCRIPTS, WEB  # noqa: E402
 
 
 def lines(records) -> str:
@@ -24,7 +24,7 @@ def lines(records) -> str:
 
 def main(pyodide: Path, out: Path):
     (out / "py").mkdir(parents=True, exist_ok=True)
-    for name in ("style.css", "draw.js", "app.js", "worker.js", "benchmark.json"):
+    for name in (*SCRIPTS, "three.LICENSE.txt", "style.css", "worker.js", "benchmark.json"):
         shutil.copy(WEB / name, out / name)
     page = (WEB / "index.html").read_text(encoding="utf-8")
     (out / "index.html").write_text(page.replace('name="engine" content="server"', 'name="engine" content="worker"'), encoding="utf-8")

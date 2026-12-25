@@ -67,6 +67,8 @@ class Problem:
     cost_label = "cost"
     budget = 5000
     best_method = ""
+    spread = 1.0  # shrinks the first cloud of a sampler where a solution has many coupled coordinates
+    continuous = False  # True when solutions are vectors with a `start`, a `gradient` and a `clip`
 
     def random(self, rng):
         raise NotImplementedError
@@ -90,6 +92,10 @@ class Problem:
     def view(self, x):
         """x as plain JSON, ready to draw."""
         return x
+
+    def sketch(self, x):
+        """A coarser `view`, for drawing a whole population."""
+        return self.view(x)
 
     def locate(self, x, cost):
         """(distance from x to the best known solution, height of x): its place in the solution space."""
