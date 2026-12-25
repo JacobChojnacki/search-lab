@@ -510,7 +510,11 @@ have = set({have!r})
 class Block:
     def find_spec(self, name, path=None, target=None):
         top = name.split(".")[0]
-        if top in sys.stdlib_module_names and top not in sys.builtin_module_names and top not in have:
+        frame = sys._getframe(1)  # who asks: only the lab's own imports count, the standard library's insides differ by version
+        while frame and "importlib" in frame.f_code.co_filename:
+            frame = frame.f_back
+        ours = frame is not None and "/zto/" in frame.f_code.co_filename.replace("\\\\", "/")
+        if ours and top in sys.stdlib_module_names and top not in sys.builtin_module_names and top not in have:
             raise ModuleNotFoundError("left out of the browser: " + name)
 sys.meta_path.insert(0, Block())
 from zto.lab.api import catalog, handle

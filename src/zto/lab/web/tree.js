@@ -169,9 +169,13 @@ const Tree = (() => {
   const dot = i => el("i", { className: "dot", style: `background:var(--m${i})` });
   function rule(n) {
     const box = el("div", { className: "rule" });
+    box.append(el("span", { className: "head", textContent: "Math" }), el("span", { className: "head", textContent: n.code ? "Python, as in the editor" : "Python" }));
     for (const r of n.rule) {
-      const eq = el("div", { className: "eq" + (r.was ? " was" : "") }), why = el("div", { className: "why" + (r.was ? " was" : "") });
-      eq.innerHTML = r.eq; why.innerHTML = r.why; box.append(eq, why); // our own HTML, built from lineage.py
+      const was = r.was ? " was" : "", eq = el("div", { className: "eq" + was }), why = el("div", { className: "why" + was });
+      eq.innerHTML = r.eq; why.innerHTML = (r.was ? "Before: " : "") + r.why; // our own HTML, built from lineage.py
+      const code = el("pre", { className: "line" + (r.code ? "" : " none") + was }); // one span per line, so a long line wraps with a hanging indent
+      (r.code || "—").split("\n").forEach(t => code.append(el("span", { textContent: t })));
+      box.append(eq, code, why);
     }
     return box;
   }
@@ -193,7 +197,7 @@ const Tree = (() => {
         el("p", { className: "short", textContent: n.short }),
         ...(n.parents.length || kids(n).length ? [el("p", { className: "links" }, ...(n.parents.length ? ["Comes from ", ...n.parents.map(link)] : []), ...(kids(n).length ? [n.parents.length ? " · Led to " : "Led to ", ...kids(n).map(c => link(c.key))] : []))] : [])),
       section(n.problem ? "What it fixes" : "What it does", fixes),
-      section("The rule", ...(n.parents.length ? [el("p", { className: "small" }, el("mark", { className: "key", textContent: "Marked" }), ` is new compared with ${from}. Faded lines are the old version, for comparison.`)] : []), rule(n)),
+      section("The rule", ...(n.parents.length ? [el("p", { className: "small" }, el("mark", { className: "key", textContent: "Marked" }), ` is new compared with ${from}. Faded rows are the old version, for comparison. In the code, wi, gi, mi, si are one weight’s w, g, m, s.`)] : []), rule(n)),
       section(`Watch them train on “${catalog.presets.network[n.stage]}”`,
         el("div", { id: "reel" },
           el("div", { className: "legend" }, who(v.title, 0), who(n.title, 1)),
