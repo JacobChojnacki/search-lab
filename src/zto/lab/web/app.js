@@ -12,7 +12,7 @@ const Engine = {
     if (document.querySelector("meta[name=engine]").content === "server") {
       this.send = async m => (await fetch("api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) })).json();
     } else {
-      const worker = new Worker("worker.js", { type: "module" }), waiting = new Map(); let n = 0, up, down;
+      const worker = new Worker("worker.js", { type: "module" }), waiting = new Map(); let n = 0, up, down; this.worker = worker;
       const boot = new Promise((a, b) => { up = a; down = b; });
       worker.onmessage = ({ data }) => {
         if (data.status) $("engine").textContent = data.status;
@@ -25,6 +25,14 @@ const Engine = {
       await boot;
     }
     this.ready = true;
+  },
+  /* code of the user's own can sit in one endless calculation; in the browser the way out is a fresh Python */
+  async run(m) {
+    if (!this.worker) return this.ask(m);
+    let bell; const late = new Promise((_, no) => { bell = setTimeout(() => no(new Error("One single step of the code never ended, so Python was started again. Look for a huge number or an endless range.")), 15000 + 4 * (m.budget || 0)); });
+    try { return await Promise.race([this.ask(m), late]); }
+    catch (e) { if (/never ended/.test(e.message)) { this.ready = false; this.worker.terminate(); await this.start(); } throw e; }
+    finally { clearTimeout(bell); }
   },
   async ask(m) { const a = await this.send(m); if (a.error) throw new Error(a.error); return a.ok; },
 };
@@ -45,7 +53,7 @@ const label = (R, i) => R.title + (setting(i) ? `, ${setting(i)}` : "");
 const solid = () => K === "flight" || (K !== "tsp" && K !== "harvest" && !S[K].flat); // drawn in 3D?
 
 function save() {
-  const keep = { tab: Game.on ? "game" : K, kinds: Object.fromEntries(Object.entries(S).map(([k, s]) => [k, { spec: s.spec, methods: s.methods, params: s.params, budget: s.budget, seed: s.seed, flat: s.flat }])) };
+  const keep = { tab: Game.on ? "game" : K, kinds: Object.fromEntries(Object.entries(S).map(([k, s]) => [k, { spec: s.spec, methods: s.methods, params: s.params, budget: s.budget, seed: s.seed, flat: s.flat, code: s.code }])), coding: Code.open };
   try { localStorage.setItem("search-lab-2", JSON.stringify(keep)); } catch { /* storage is optional */ }
 }
 function restore() { try { return JSON.parse(localStorage.getItem("search-lab-2")) || {}; } catch { return {}; } }
@@ -61,7 +69,7 @@ function buildPanels() {
       group.append(...list.filter(m => m.family === family).map(m => el("option", { value: m.key, textContent: m.title }))); pick.append(group);
     }
     pick.value = s.methods[i];
-    pick.onchange = () => { s.methods[i] = pick.value; s.params[i] = {}; s.runs[i] = null; s.lab = null; labs(); knobs(i); solve([i]); };
+    pick.onchange = () => { s.methods[i] = pick.value; s.params[i] = {}; s.runs[i] = null; s.failed[i] = null; s.lab = null; labs(); knobs(i); if (pick.value === "own") Code.show(true); solve([i]); };
     const card = el("article", { className: "panel" });
     card.style.setProperty("--c", `var(--m${i % 4})`);
     const head = el("header"); head.append(el("span", { className: "badge", textContent: LETTER[i] || i + 1 }), pick, el("span", { className: "set" }));
@@ -93,21 +101,27 @@ function knobs(i) {
 }
 
 /* ---- solving ---- */
+const empty = s => s.runs.flatMap((r, i) => r || s.failed[i] ? [] : [i]); // a method that failed waits until its code changes
 async function solve(which = [0, 1, 2, 3], describe = false) {
   save(); if (REPLAY) return;
   const mine = ++job, s = S[K], kind = K;
   if (!Engine.ready) { say("The Python engine is still starting. Your change runs as soon as it is up."); solve.queued = [which, describe || solve.queued?.[1]]; return; }
   say(""); $("engine").textContent = "Solving";
   try {
-    if (describe) { const P = await Engine.ask({ op: "describe", problem: s.spec }); if (mine !== job) return; s.P = P; s.runs = [null, null, null, null]; which = [0, 1, 2, 3]; about(); if (s.fresh) { s.fresh = false; s.draft = null; buildFields(); } drawEditor(); }
+    if (describe) { const P = await Engine.ask({ op: "describe", problem: s.spec }); if (mine !== job) return; s.P = P; s.failed = []; s.runs = [null, null, null, null]; which = [0, 1, 2, 3]; about(); if (s.fresh) { s.fresh = false; s.draft = null; buildFields(); } drawEditor(); }
     // slots left empty by a run that was overtaken are filled as well
-    which = [...new Set([...which, ...s.runs.flatMap((r, i) => r ? [] : [i])])];
+    which = [...new Set([...which, ...empty(s)])];
     for (const i of which) {
-      const R = await Engine.ask({ op: "solve", problem: s.spec, method: s.methods[i], budget: s.budget, seed: s.seed, params: s.params[i] });
+      const own = s.methods[i] === "own", ask = { op: "solve", problem: s.spec, method: s.methods[i], budget: s.budget, seed: s.seed, params: s.params[i] }; let R;
+      if (own) {
+        ask.source = s.code;
+        try { R = await Engine.run(ask); } catch (e) { if (mine !== job || kind !== K) return; s.runs[i] = null; s.failed[i] = e.message; Code.failed(e.message); refresh(); continue; }
+      } else R = await Engine.ask(ask);
       if (mine !== job || kind !== K) return;
+      s.failed[i] = null; if (own) Code.learn(R, i);
       s.runs[i] = R; top_ = longest(); restart(); refresh();
     }
-    $("engine").textContent = "Ready";
+    $("engine").textContent = "Ready"; Code.verdict();
   } catch (e) { if (mine === job) { say(e.message[0].toUpperCase() + e.message.slice(1)); $("engine").textContent = "Ready"; } }
 }
 function say(text) { $("message").textContent = text; }
@@ -135,7 +149,7 @@ function paint() {
     if (shown[i] === tag) { if (moving) stage3d(canvas, s.P, R, tag, i); return; } shown[i] = tag;
     card.querySelector(".set").textContent = setting(i);
     const [g, w, h] = fit(canvas, solid() && innerWidth > 640 ? .6 : ratio(s.P), solid()), now = card.querySelector(".now"), note = card.querySelector(".note");
-    if (!R) { g.fillStyle = C.plane; g.fillRect(0, 0, w, h); now.textContent = "Working"; note.textContent = ""; return; }
+    if (!R) { g.fillStyle = C.plane; g.fillRect(0, 0, w, h); const bad = s.failed[i]; now.textContent = bad ? "Stopped by an error" : "Working"; note.textContent = bad || ""; note.classList.toggle("over", !!bad); return; }
     stage3d(canvas, s.P, R, tag, i) || DRAW[K](g, w, h, s.P, R, tag, C.m[i % 4]);
     const f = R.frames[tag], over = tag === R.frames.length - 1;
     const won = clock >= 1 && winner() === i, left = el("span", { textContent: over ? R.score : figure(f, R, tag) });
@@ -155,7 +169,7 @@ function stage3d(canvas, P, R, k, i) { // false when this panel is drawn flat
   GL.draw(canvas.getContext("2d"), canvas.clientWidth, canvas.clientHeight, K, P, R, k, C.m[i % 4], i, performance.now() / 1000); return true;
 }
 function winner() { // the best valid result; between equals, the one that got there first
-  const all = runs().map((R, i) => ({ R, i })).filter(q => q.R && q.R.cost != null && !/^(No way|Hits)/.test(q.R.score)); if (!all.length || runs().some(R => !R)) return -1;
+  const all = runs().map((R, i) => ({ R, i })).filter(q => q.R && q.R.cost != null && !/^(No way|Hits)/.test(q.R.score)); if (!all.length || runs().some((R, i) => !R && !S[K].failed?.[i])) return -1;
   const low = Math.min(...all.map(q => q.R.cost)), slack = K === "landscape" ? 1e-3 : Math.abs(low) * 2e-3 + 1e-6, first = q => q.R.solvedAt ?? q.R.effort;
   const near = all.filter(q => q.R.cost <= low + slack).sort((a, b) => first(a) - first(b)); return near.length > 1 && first(near[0]) === first(near[1]) ? -1 : near[0].i;
 }
@@ -238,7 +252,7 @@ function valley(live) {
     const pts = R.frames.map((f, k) => f.d != null && f.h != null ? [A.X(f.d), A.Y(f.h), k] : null).filter(Boolean); if (!pts.length) continue;
     const c = `var(--m${i % 4})`;
     // a line suggests a walk; methods that jump between unrelated solutions get dots only
-    if (!["random", "genetic", "ants", "policy_gradient", "pso", "cma_es", "bfs", "dfs", "dijkstra", "astar", "greedy", "q_learning", "tree", "tree_polish", "multistart"].includes(R.method) && !(K === "maze" && ["hill_climb", "annealing"].includes(R.method))) svg.append(sv("path", { d: "M" + pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L"), fill: "none", stroke: c, "stroke-width": 1.5, "stroke-opacity": .6, "stroke-linejoin": "round" }));
+    if (!["random", "genetic", "ants", "policy_gradient", "pso", "cma_es", "bfs", "dfs", "dijkstra", "astar", "greedy", "q_learning", "tree", "tree_polish", "multistart"].includes(R.method) && !(R.method === "own" && R.frames.some(f => f.p || f.s)) && !(K === "maze" && ["hill_climb", "annealing"].includes(R.method))) svg.append(sv("path", { d: "M" + pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L"), fill: "none", stroke: c, "stroke-width": 1.5, "stroke-opacity": .6, "stroke-linejoin": "round" }));
     else { const g = sv("g", { fill: c, "fill-opacity": .5 }); pts.forEach(p => g.append(sv("circle", { cx: p[0].toFixed(1), cy: p[1].toFixed(1), r: 2 }))); svg.append(g); }
     headDots.push({ R, pts, g: badge(svg, pts[0][0], pts[0][1], i) });
   }
@@ -252,7 +266,7 @@ function hover(svg, text) {
 
 function score() {
   $("score").replaceChildren(...S[K].runs.map((R, i) => {
-    if (!R) return el("tr", {}, el("td", { textContent: "Working", colSpan: 5 }));
+    if (!R) return el("tr", {}, el("td", { textContent: S[K].failed?.[i] ? `My method: ${S[K].failed[i]}` : "Working", colSpan: 5 }));
     const b = el("span", { className: "badge", textContent: LETTER[i] || i + 1 }); b.style.setProperty("--c", `var(--m${i % 4})`);
     const cells = [el("td", {}, b, label(R, i)), el("td", { textContent: R.score }), el("td", { textContent: num(R.effort) }), el("td", { textContent: R.solvedAt ? num(R.solvedAt) : "Not reached" }), el("td", { textContent: R.reason[0].toUpperCase() + R.reason.slice(1) })];
     ["Method", "Result", "Effort used", "Good answer after", "Why it stopped"].forEach((t, k) => cells[k].dataset.l = t);
@@ -454,18 +468,18 @@ const LABS = {
 function labs() {
   $("labs").replaceChildren(...(REPLAY ? [] : [el("span", { textContent: "Try" })]), ...(REPLAY ? [] : LABS[K]).map((lab, n) => {
     const [title, , preset, methods, params] = lab, b = el("button", { textContent: title, ariaPressed: String(S[K].lab === n) });
-    b.onclick = () => { const s = S[K]; s.lab = n; s.draft = null; s.spec = { kind: K, preset }; s.methods = [...methods]; s.params = structuredClone(params || [{}, {}, {}, {}]); s.budget = catalog.budgets[K]; buildPanels(); labs(); $("budget").value = s.budget; $("preset").value = preset; solve([0, 1, 2, 3], true).then(() => { if (s === S[K] && s.P.spec) { s.draft = null; buildFields(); drawEditor(); } }); };
+    b.onclick = () => { const s = S[K]; s.lab = n; s.draft = null; s.spec = { kind: K, preset }; s.methods = [...methods]; s.params = structuredClone(params || [{}, {}, {}, {}]); s.budget = catalog.budgets[K]; s.failed = []; buildPanels(); labs(); $("budget").value = s.budget; $("preset").value = preset; solve([0, 1, 2, 3], true).then(() => { if (s === S[K] && s.P.spec) { s.draft = null; buildFields(); drawEditor(); } }); };
     return b;
-  }));
+  }), ...(REPLAY ? [] : [el("button", { textContent: "Your own method", onclick: () => Code.show(true) })]));
 }
 function about() { const P = S[K].P; $("title").textContent = P.title; $("hint").textContent = (S[K].lab != null && LABS[K][S[K].lab][1]) || P.hint || ""; const flat = !solid() || !GL.ready(); $("key").textContent = [KEY[K][flat ? 1 : 0] || KEY[K][0], !flat && "Drag a panel to turn all four.", !REPLAY && TOUCH[K]].filter(Boolean).join(" "); $("flat").hidden = !(K === "landscape" || K === "maze"); $("flat").textContent = S[K].flat ? "3D" : "2D"; $("flat").ariaLabel = S[K].flat ? "Show in 3D" : "Show flat"; }
 function show(kind) {
   Game.close();
   K = kind; job++; const s = S[K];
   document.querySelectorAll("#tabs a").forEach(a => KINDS[a.hash.slice(1)] === K ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  buildPanels(); labs(); if (!REPLAY) buildEditor(); say("");
+  buildPanels(); labs(); if (!REPLAY) { buildEditor(); Code.fill(); } say("");
   if (s.P) about(); top_ = longest(); restart(); refresh(); averages(); save();
-  if (!REPLAY && s.runs.some(r => !r)) solve(s.runs.flatMap((r, i) => r ? [] : [i]), s.stale);
+  if (!REPLAY && (s.stale || empty(s).length)) solve(empty(s), s.stale);
   s.stale = false;
 }
 const fromHash = () => KINDS[location.hash.slice(1)];
@@ -504,7 +518,7 @@ function route() { // the game is a page of its own; the five worlds share the l
 addEventListener("hashchange", route);
 function toLab(spec) { // a game map becomes an ordinary surface
   const s = S.landscape; if (!s?.P) return;
-  s.undo.push(JSON.stringify(s.draft || s.P.spec)); s.spec = spec; s.draft = null; s.lab = null; s.runs = [null, null, null, null]; s.stale = s.fresh = true; location.hash = "surface";
+  s.undo.push(JSON.stringify(s.draft || s.P.spec)); s.spec = spec; s.draft = null; s.lab = null; s.runs = [null, null, null, null]; s.failed = []; s.stale = s.fresh = true; location.hash = "surface";
 }
 addEventListener("keydown", e => { if (!Game.on && e.key === " " && /^(BODY|A)$/.test(document.activeElement.tagName)) { e.preventDefault(); $("play").click(); } });
 const redraw = () => { readColours(); if (Game.on) Game.repaint(); else if (S[K]?.P) { refresh(); drawEditor(); averages(); } };
@@ -528,11 +542,13 @@ document.fonts?.ready.then(redraw);
   if (played) { Game.levels = played.levels; Game.hands(); } else $("gametab").hidden = true;
   requestAnimationFrame(tick);
   if (played && (location.hash === "#game" || (!fromHash() && (!old.tab || old.tab === "game")))) Game.open();
+  for (const list of Object.values(catalog.methods)) list.unshift({ key: "own", title: "My method", family: "your own", picture: "Your own code.", params: [] });
+  Code.open = !!old.coding; Code.hands();
   bench = await get("benchmark.json").catch(() => null);
   for (const k of Object.values(KINDS)) {
     const was = old.kinds?.[k], known = (was?.methods || []).every(m => catalog.methods[k].some(c => c.key === m)) && was?.methods?.length === 4;
     const first = { kind: k, preset: k === "landscape" ? "rastrigin" : Object.keys(catalog.presets[k])[0] };
-    S[k] = { spec: was?.spec || first, methods: known ? was.methods : [...catalog.starters[k]], params: Array.isArray(was?.params) && known ? was.params : [{}, {}, {}, {}], budget: was?.budget || catalog.budgets[k], seed: was?.seed || 0, runs: [null, null, null, null], undo: [], flat: !!was?.flat };
+    S[k] = { spec: was?.spec || first, methods: known ? was.methods : [...catalog.starters[k]], params: Array.isArray(was?.params) && known ? was.params : [{}, {}, {}, {}], budget: was?.budget || catalog.budgets[k], seed: was?.seed || 0, runs: [null, null, null, null], undo: [], failed: [], flat: !!was?.flat, code: typeof was?.code === "string" ? was.code : catalog.examples[k][0][1] };
     const same = JSON.stringify([S[k].spec, S[k].methods, S[k].budget, S[k].seed]) === JSON.stringify([first, catalog.starters[k], catalog.budgets[k], 0]) && !S[k].params.some(p => Object.keys(p).length);
     if (hosted) { const rec = await get(`start-${k}.json`); S[k].P = rec.problem; if (same) S[k].runs = rec.runs; else S[k].stale = true; } // recorded with the same solvers, so there is something to watch while Python loads
     else S[k].P = await Engine.ask({ op: "describe", problem: S[k].spec }).catch(async () => { S[k].spec = first; return Engine.ask({ op: "describe", problem: first }); });

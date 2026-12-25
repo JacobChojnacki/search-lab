@@ -13,6 +13,8 @@ from zto.lab.core import METHODS, BudgetExhausted, Method, Problem, Run
 from zto.lab.flight import Flight, city
 from zto.lab.landscape import Landscape
 from zto.lab.maze import Maze, carve
+from zto.lab.own import build, from_file, wrap
+from zto.lab.own_examples import EXAMPLES, WORDS
 from zto.lab.presets import PRESETS, STARTERS, cities, sites
 from zto.lab.routes import Harvest, Tour
 
@@ -25,21 +27,31 @@ def methods_for(problem) -> list[Method]:
     return found
 
 
-def solve(problem: Problem, method: str = "auto", budget: int | None = None, seed: int = 0, **params) -> dict:
-    """Run one method and return its result together with the frames for the player."""
-    key = problem.best_method if method == "auto" else method
-    chosen = METHODS.get((problem.kind, key))
+def solve(problem: Problem, method="auto", budget: int | None = None, seed: int = 0, **params) -> dict:
+    """Run one method and return its result together with the frames for the player.
+
+    `method` is a key from `zto list`, the path of a .py file, or your own function `search(world)`, see `zto.lab.own`.
+    """
+    if isinstance(method, Method):
+        chosen = method
+    elif callable(method):
+        chosen = wrap(method)
+    elif str(method).endswith(".py"):
+        chosen = from_file(method)
+    else:
+        chosen = METHODS.get((problem.kind, problem.best_method if method == "auto" else method))
     if chosen is None:
         names = ", ".join(m.key for m in methods_for(problem))
         raise ValueError(f"'{method}' does not solve {problem.kind} problems. Available: {names}")
     knobs = {p.name: p for p in chosen.params}
     if unknown := set(params) - set(knobs):
-        raise ValueError(f"{key} has no parameter {', '.join(sorted(unknown))}. It has: {', '.join(knobs) or 'none'}")
+        raise ValueError(f"{chosen.key} has no parameter {', '.join(sorted(unknown))}. It has: {', '.join(knobs) or 'none'}")
     for name, value in params.items():
         if knobs[name].choices and value not in knobs[name].choices:
             raise ValueError(f"{name} must be one of {', '.join(knobs[name].choices)}")
         if knobs[name].integer:
             params[name] = int(value)
+    key = chosen.key
     limit = int(budget or problem.budget)
     if limit < 1:
         raise ValueError("the budget must be positive")
@@ -95,7 +107,7 @@ def compare(problem: Problem, methods=None, budget=None, seed=0, params: dict | 
     names = methods or STARTERS[problem.kind]
     if isinstance(problem, Tour) and not problem.has_points and methods is None:
         names = ["nearest", "two_opt", "annealing", "ants"]
-    return Report(problem.describe(), [solve(problem, m, budget, seed, **(params or {}).get(m, {})) for m in names])
+    return Report(problem.describe(), [solve(problem, m, budget, seed, **((params or {}).get(m, {}) if isinstance(m, str) else {})) for m in names])
 
 
 def from_spec(spec: dict) -> Problem:
@@ -176,7 +188,7 @@ def catalog() -> dict:
         methods.setdefault(kind, []).append(info)
     presets = {kind: {key: title for key, (title, _) in group.items()} for kind, group in PRESETS.items()}
     budgets = {"landscape": Landscape.budget, "flight": Flight.budget, "maze": Maze.budget, "tsp": Tour.budget, "harvest": Harvest.budget}
-    return {"methods": methods, "presets": presets, "starters": STARTERS, "budgets": budgets}
+    return {"methods": methods, "presets": presets, "starters": STARTERS, "budgets": budgets, "examples": EXAMPLES, "words": WORDS}
 
 
 def _make(kind, size, seed, **options):
@@ -212,7 +224,15 @@ def handle(request: str) -> str:
         elif op == "solve":
             problem = _cached(ask["problem"])
             budget = min(200_000, int(ask.get("budget") or problem.budget))
-            answer = solve(problem, ask["method"], budget, int(ask.get("seed", 0)), **ask.get("params", {}))
+            chosen, settings = ask["method"], ask.get("params", {})
+            if chosen == "own":
+                chosen = build(ask["source"])
+                settings = {p.name: settings[p.name] for p in chosen.params if p.name in settings}  # sliders of an older version of the code
+            elif not isinstance(chosen, str) or chosen.endswith(".py"):
+                raise ValueError("unknown method")
+            answer = solve(problem, chosen, budget, int(ask.get("seed", 0)), **settings)
+            if chosen is not ask["method"]:
+                answer["knobs"], answer["printed"] = [asdict(p) for p in chosen.params], "".join(chosen.fn.printed)
         else:
             raise ValueError(f"unknown request {op}")
         return json.dumps({"ok": answer}, separators=(",", ":"))

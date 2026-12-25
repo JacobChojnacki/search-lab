@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 WEB = Path(__file__).parent / "web"
-SCRIPTS = ("three.min.js", "draw.js", "gl.js", "game.js", "app.js")
+SCRIPTS = ("three.min.js", "draw.js", "gl.js", "game.js", "code.js", "app.js")
 
 
 def _safe(value) -> str:

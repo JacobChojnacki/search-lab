@@ -223,3 +223,94 @@ def test_random_game_maps_are_complete(seed):
     assert len(answer["path"]) == answer["turns"] + 1 and min(answer["grid"]) <= 3
     assert all(-5 <= v <= 5 for step in answer["path"] for v in step["x"])
     assert load(answer["spec"]).describe()["spec"]["expr"] == answer["spec"]["expr"]
+
+
+# ---- code of the user's own ----
+
+def _own(source, kind="landscape", preset="rastrigin", **more):
+    return json.loads(handle(json.dumps({"op": "solve", "problem": {"kind": kind, "preset": preset}, "method": "own", "source": source, **more})), parse_constant=pytest.fail)
+
+
+@pytest.mark.parametrize("kind, title", [(k, t) for k, group in catalog()["examples"].items() for t, _ in group])
+def test_every_example_in_the_editor_runs(kind, title):
+    source = dict(catalog()["examples"][kind])[title]
+    assert max(map(len, source.split("\n"))) <= 64  # fits the editor without scrolling
+    for preset in PRESETS[kind]:
+        run = _own(source, kind, preset, budget=1500)["ok"]
+        assert run["method"] == "own" and run["effort"] <= 1500 and run["cost"] is not None
+        assert _own(source, kind, preset, budget=1500)["ok"]["frames"] == run["frames"]  # same seed, same run
+
+
+def test_every_word_in_the_help_exists():
+    from zto.lab.own import WORLDS
+    for kind, words in catalog()["words"].items():
+        problem = from_spec({"kind": kind, "preset": next(iter(PRESETS[kind]))})
+        world = WORLDS[kind](problem, Run(problem, 100))
+        for word, *_ in words:
+            if word.startswith("world."):
+                assert hasattr(world, word[6:].split("(")[0]), word
+
+
+@pytest.mark.parametrize("source, says", [
+    ("def search(world)\n    pass", "Line 1"),
+    ("def search(world):\n    x = world.start\n    y = foo", "Line 3: NameError"),
+    ("def search(world):\n    world.cost([1])", "Line 2: a solution here is a list of 2 numbers"),
+    ("def search(world):\n    world.cost([1, float('nan')])", "not a finite number"),
+    ("def search(world):\n    pass", "without looking at anything"),
+    ("def search(world):\n    exit()", "SystemExit"),
+    ("def search(world, n):\n    pass", "give n a default"),
+    ("def search():\n    pass", "needs one argument"),
+    ("x = 1", "def search(world):"),
+])
+def test_wrong_code_gets_an_answer_a_beginner_can_use(source, says):
+    assert says in _own(source)["error"]
+
+
+def test_the_meter_cannot_be_dodged():
+    greedy = "def search(world):\n  while True:\n    try:\n      world.cost(world.random())\n    except Exception:\n      pass"
+    assert _own(greedy, budget=300)["ok"]["effort"] == 300
+    jump = "def search(world):\n    world.look(world.start)\n    world.finish([world.start, world.exit])"
+    assert "not been reached" in _own(jump, "maze", "trap")["error"]
+    assert "exactly once" in _own("def search(world):\n    world.cost([0, 1])", "tsp", "italy")["error"]
+
+
+def test_code_that_never_ends_is_stopped(monkeypatch):
+    monkeypatch.setattr("zto.lab.own.SECONDS", 0.3)
+    assert "still running" in _own("def search(world):\n    while True: pass")["error"]
+    assert "still running" in _own("while True: pass")["error"]
+    assert "0.3 seconds" in _own("def search(world):\n    world.cost(world.start)\n    while True: pass")["ok"]["reason"]
+
+
+def test_defaults_become_sliders_and_print_is_shown():
+    source = "def search(world, step=0.5, n=4, name='x'):\n    print('n is', n)\n    world.cost(world.start)"
+    run = _own(source, params={"n": 7, "gone": 1})["ok"]
+    assert [k["name"] for k in run["knobs"]] == ["step", "n"] and run["printed"] == "n is 7\n"
+
+
+def test_own_functions_and_files_race_with_the_others(tmp_path):
+    def mine(world):
+        while True:
+            world.cost(world.random())
+
+    file = tmp_path / "my_idea.py"
+    file.write_text("def search(world):\n    world.cost(world.start)")
+    report = compare(load("ackley"), ["gradient", mine, str(file)], budget=200)
+    assert [r["title"] for r in report.runs] == ["Gradient descent", "mine", "my idea"]
+    with pytest.raises(ZeroDivisionError):  # your own function, your own traceback
+        solve(load("ackley"), lambda world: 1 / 0)
+
+
+def test_the_server_only_answers_to_its_own_name():
+    from http.client import HTTPConnection
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+    from zto.lab.server import Handler
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        for host, status in (("localhost:8765", 200), ("127.0.0.1", 200), ("evil.example", 403), ("localhost.evil.example", 403)):
+            link = HTTPConnection("127.0.0.1", server.server_port)
+            link.request("POST", "/api", '{"op":"catalog"}', {"Host": host, "Content-Type": "application/json"})
+            assert link.getresponse().status == status, host
+    finally:
+        server.shutdown()

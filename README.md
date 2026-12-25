@@ -49,6 +49,32 @@ and any map opens in the lab with one click.
 The fifth is the **flight** above: six waypoints, 18 numbers, one smooth curve. Draw buildings from above, set their
 height, and let the drones find a way.
 
+## Then beat them with your own
+
+![A few lines of Python in the editor on the right, racing against gradient descent, annealing and CMA-ES on the left](Images/own_method.png)
+
+Open *Your own method* in any of the five worlds, write a few lines of Python and press Run. Your code races against the
+built-in methods on the same problem, for the same price: a look costs 1, a gradient costs 4, and the meter stops you when
+the budget is gone.
+
+```python
+def search(world, step=0.3):          # a number as default becomes a slider
+    x = world.random()
+    cost = world.cost(x)
+    while True:                       # the budget ends the loop
+        y = world.neighbour(x, step)
+        new = world.cost(y)
+        if new < cost:
+            x, cost = y, new
+```
+
+There are working examples to start from, a list of everything `world` can do, and errors that name the line. Everything runs in
+your browser and stays there. The same function works from a file:
+
+```bash
+uv run zto solve ackley -m gradient,cma_es,examples/my_search.py
+```
+
 ## What you can do with it
 
 * **Turn all four panels at once** by dragging one. Scrub through time, step by step, at equal effort.
@@ -116,6 +142,8 @@ src/zto/lab/flight.py      3D flights: B-spline, distance to buildings, analytic
 src/zto/lab/maze.py        mazes and maze generators
 src/zto/lab/routes.py      round trips, harvest, reference solvers
 src/zto/lab/methods/       one short function per method
+src/zto/lab/own.py         your own method: what it may use, what it pays, what it hears when it fails
+src/zto/lab/game.py        the levels of the game
 src/zto/lab/api.py         load, solve, compare, and the JSON interface of the page
 src/zto/lab/web/           the page: gl.js draws in 3D, draw.js in 2D, app.js does the rest
 ```

@@ -61,7 +61,7 @@
   </section>
 
   <aside id="editor" aria-label="Your problem">
-    <h2>Your problem</h2>
+    <div class="seg which"><button aria-pressed="true">Your problem</button><button data-code aria-pressed="false">Your method</button></div>
     <label for="preset">Start from</label><select id="preset"></select>
     <div id="tools"></div>
     <canvas id="draw"></canvas>
@@ -72,6 +72,16 @@
       <div><label for="seed">Seed</label><input id="seed" type="number" min="0" max="999999" value="0"></div>
     </div>
     <button id="run" class="go">Run with a new seed</button>
+  </aside>
+
+  <aside id="coder" aria-label="Your method" hidden>
+    <div class="seg which"><button data-problem aria-pressed="false">Your problem</button><button aria-pressed="true">Your method</button></div>
+    <label for="example">Start from</label><select id="example"></select>
+    <div class="code"><pre id="ink" aria-hidden="true"></pre><textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Python code of your method. Tab indents; press Escape first to leave the editor with Tab."></textarea></div>
+    <button id="runcode" class="go">Run my method</button>
+    <p id="codesays" role="status"></p>
+    <pre id="printed" hidden></pre>
+    <details open><summary>What your code can use</summary><table id="words"><thead><tr><th>Word</th><th>Effort</th></tr></thead><tbody></tbody></table></details>
   </aside>
   </div>
 
@@ -96,6 +106,7 @@
 <script src="draw.js"></script>
 <script src="gl.js"></script>
 <script src="game.js"></script>
+<script src="code.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

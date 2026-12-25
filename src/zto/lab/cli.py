@@ -17,7 +17,7 @@ def main(argv=None) -> int:
 
     solve = commands.add_parser("solve", help="solve a maze file, a CSV of points, a preset or a formula")
     solve.add_argument("problem", help="maze.txt, cities.csv, a preset such as 'trap', or a formula such as 'sin(3*x)+y^2'")
-    solve.add_argument("-m", "--methods", help="comma-separated, see `zto list`; 'all' runs every one")
+    solve.add_argument("-m", "--methods", help="comma-separated, see `zto list`; 'all' runs every one, a .py file runs your own")
     solve.add_argument("-b", "--budget", type=int, help="effort allowed per method")
     solve.add_argument("-s", "--seed", type=int, default=0)
     solve.add_argument("-o", "--html", help="write a page that replays the runs")
