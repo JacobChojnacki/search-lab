@@ -514,7 +514,11 @@ class Block:
         while frame and "importlib" in frame.f_code.co_filename:
             frame = frame.f_back
         ours = frame is not None and "/zto/" in frame.f_code.co_filename.replace("\\\\", "/")
-        if ours and top in sys.stdlib_module_names and top not in sys.builtin_module_names and top not in have:
+        if not ours or top in have or top not in sys.stdlib_module_names:
+            return None
+        import importlib.machinery
+        found = importlib.machinery.PathFinder.find_spec(top)  # Python source must be shipped; compiled modules are built into Pyodide
+        if found and (found.origin or "").endswith(".py"):
             raise ModuleNotFoundError("left out of the browser: " + name)
 sys.meta_path.insert(0, Block())
 from zto.lab.api import catalog, handle
