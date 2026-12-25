@@ -453,6 +453,9 @@ def test_the_family_tree_holds_together():
             assert not any(t in r["eq"] + r["why"] for t in ("{", "}", "[[", "]]", "$", "<-"))
             assert r["eq"].startswith("<math") and r["eq"].count("<mrow") == r["eq"].count("</mrow>")
         assert n["parents"] == [] or any('class="new"' in r["eq"] for r in n["rule"])
+        for r in n["rule"]:  # the code beside each equation is really in the snippet
+            if r["code"] and not r["was"]:
+                assert all(line.strip() in n["code"] for line in r["code"].split("\n") if not line.startswith("#")), (n["key"], r["code"])
         assert n["versus"] in keys and n["stage"] in PRESETS["network"]
         if n["code"]:
             assert max(map(len, n["code"].split("\n"))) <= 64
@@ -491,3 +494,29 @@ def test_simplified_muon_learns_and_layers_round_trip():
     assert world.flat(world.matrices(w)) == w and [len(t) for t in world.matrices(w)] == net.sizes[1:]
     with pytest.raises(ValueError):
         world.flat(world.matrices(w)[:-1])
+
+
+def test_the_browser_has_every_module_the_lab_imports():
+    """The page runs the lab in Pyodide with only the standard modules listed in scripts/stdlib.txt: load it with the others blocked."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    have = sorted({p.split("/")[0].removesuffix(".py") for p in (root / "scripts" / "stdlib.txt").read_text().split()})
+    probe = f"""
+import sys
+have = set({have!r})
+class Block:
+    def find_spec(self, name, path=None, target=None):
+        top = name.split(".")[0]
+        if top in sys.stdlib_module_names and top not in sys.builtin_module_names and top not in have:
+            raise ModuleNotFoundError("left out of the browser: " + name)
+sys.meta_path.insert(0, Block())
+from zto.lab.api import catalog, handle
+catalog()
+handle('{{"op": "game"}}')
+"""
+    env = {**os.environ, "PYTHONPATH": str(root / "src")}
+    done = subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-1500:]

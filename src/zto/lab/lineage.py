@@ -100,70 +100,85 @@ NODES = [
 ]
 FAMILIES = ["one rate for all", "a rate per weight", "whole matrices"]
 
-# For every node: the problem its parent had (None for the first), the fix, and the update rule, line by line, each with a note.
+# For every node: the problem its parent had (None for the first), the fix, and the update rule, line by line, each with the
+# lines of code that do it (as in the editor snippet) and a note.
 # The rule is written in a small notation that _math turns into HTML: frac{a}{b}, sqrt{a}, hat{a}, x_t, x^{t+1}, <- for
 # "becomes", and [[...]] around what is new compared with the parent. A third item "was" marks a line of the parent's rule
 # shown for comparison. In notes, $...$ is math.
 WHY = {
     "gd": (None,
            "The slope of the loss tells every weight which way is down. Take a small step that way, and repeat.",
-           [("g = ∇L_{all}(w)", "the slope, computed from every example"),
-            ("w <- w - η g", "a small step downhill; $η$ is the step size")]),
+           [("g = ∇L_{all}(w)", "g = world.slope(w, world.examples)", "the slope, computed from every example"),
+            ("w <- w - η g", "w = [wi - rate * gi for wi, gi in zip(w, g)]", "a small step downhill; $η$ is the step size (rate)")]),
     "sgd": ("Gradient descent looks at every example before it takes a single step. With many examples, each step takes ages.",
             "Guess the slope from a small random batch. Each step is rougher, but the same work buys many more of them.",
-            [("g = ∇L_{[[B]]}(w)", "$B$: a small random batch, new at every step"),
-             ("w <- w - η g", "unchanged")]),
+            [("g = ∇L_{[[B]]}(w)", "g = world.slope(w, batch)", "$B$: a small random batch, new at every step"),
+             ("w <- w - η g", "w = [wi - rate * gi for wi, gi in zip(w, g)]", "unchanged")]),
     "momentum": ("SGD zigzags across narrow valleys and wobbles with every batch.",
                  "Keep part of the last step. The wobbles cancel out, and speed builds up along the valley floor.",
-                 [("g = ∇L_B(w)", "the slope from a batch, as in SGD"),
-                  ("[[m <- β m + g]]", "new: the speed $m$ keeps $β$ = 0.9 of the last step"),
-                  ("w <- w - η [[m]]", "step along the speed, not along the slope")]),
+                 [("g = ∇L_B(w)", "g = world.slope(w)", "the slope from a batch, as in SGD"),
+                  ("[[m <- β m + g]]", "m = [beta * mi + gi for mi, gi in zip(m, g)]", "new: the speed $m$ keeps $β$ = 0.9 of the last step"),
+                  ("w <- w - η [[m]]", "w = [wi - rate * mi for wi, mi in zip(w, m)]", "step along the speed, not along the slope")]),
     "nesterov": ("Momentum notices a bend only after it has flown past it.",
                  "Step from where the speed is about to carry you, so it brakes before the bend.",
-                 [("m <- β m + g", "the speed, as in Momentum"),
-                  ("w <- w - η [[(g + β m)]]", "new: the slope plus where the speed goes next")]),
+                 [("m <- β m + g", "m = [beta * mi + gi for mi, gi in zip(m, g)]", "the speed, as in Momentum"),
+                  ("w <- w - η [[(g + β m)]]", "ahead = [gi + beta * mi for mi, gi in zip(m, g)]\nw = [wi - rate * ai for wi, ai in zip(w, ahead)]",
+                   "new: the slope plus where the speed goes next")]),
     "adagrad": ("One step size for all weights is too big for some and too small for others, for example when one input is in metres and another in kilometres.",
                 "Divide each weight's step by the size of all its past slopes: busy weights take short steps, quiet ones long.",
-                [("[[s <- s + g^2]]", "new: $s$ adds up the squared slopes, one number per weight"),
-                 ("w <- w - η [[frac{g}{sqrt{s} + ε}]]", "new: each step is divided by that weight's own history; $ε$ only avoids dividing by zero")]),
+                [("[[s <- s + g^2]]", "s = [si + gi * gi\n     for si, gi in zip(s, g)]", "new: $s$ adds up the squared slopes, one number per weight"),
+                 ("w <- w - η [[frac{g}{sqrt{s} + ε}]]", "w = [wi - rate * gi / (sqrt(si) + 1e-8)\n     for wi, gi, si in zip(w, g, s)]",
+                  "new: each step is divided by that weight's own history; $ε$ = 1e-8 only avoids dividing by zero")]),
     "rmsprop": ("Adagrad adds up every slope it has ever seen. The sum only grows, so its steps shrink until they die out.",
                 "Keep a fading average of the squared slopes instead, so a weight that has gone quiet gets its stride back.",
-                [("s <- s + g^2", "Adagrad: the sum of every squared slope", "was"),
-                 ("s <- [[β]] s + [[(1 - β)]] g^2", "new: keep $β$ = 0.9 of the old average, add a tenth of the new squared slope"),
-                 ("w <- w - η frac{g}{sqrt{s} + ε}", "unchanged")]),
+                [("s <- s + g^2", "s = [si + gi * gi\n     for si, gi in zip(s, g)]", "Adagrad: the sum of every squared slope", "was"),
+                 ("s <- [[β]] s + [[(1 - β)]] g^2", "s = [beta * si + (1 - beta) * gi * gi\n     for si, gi in zip(s, g)]",
+                  "new: keep $β$ = 0.9 of the old average, add a tenth of the new squared slope"),
+                 ("w <- w - η frac{g}{sqrt{s} + ε}", "w = [wi - rate * gi / (sqrt(si) + 1e-8)\n     for wi, gi, si in zip(w, g, s)]", "unchanged")]),
     "adam": ("Momentum remembers the direction but has one step size for all weights. RMSprop has a step size per weight but no memory of direction.",
              "Use both. And because both averages start at zero, scale them up during the first steps.",
-             [("m <- β_1 m + (1 - β_1) g", "direction, as in Momentum (now an average)"),
-              ("s <- β_2 s + (1 - β_2) g^2", "size, as in RMSprop"),
-              ("[[hat{m} = frac{m}{1 - β_1^t}]],  [[hat{s} = frac{s}{1 - β_2^t}]]", "new: undo the start at zero; $t$ counts the steps"),
-              ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε}", "Momentum's direction, RMSprop's step size")]),
+             [("m <- β_1 m + (1 - β_1) g", "m = [b1 * mi + (1 - b1) * gi\n     for mi, gi in zip(m, g)]", "direction, as in Momentum (now an average)"),
+              ("s <- β_2 s + (1 - β_2) g^2", "s = [b2 * si + (1 - b2) * gi * gi\n     for si, gi in zip(s, g)]", "size, as in RMSprop"),
+              ("[[hat{m} = frac{m}{1 - β_1^t}]],  [[hat{s} = frac{s}{1 - β_2^t}]]", "up = 1 - b1 ** t\ndown = 1 - b2 ** t",
+               "new: undo the start at zero; $t$ counts the steps. In the code: mi / up and si / down"),
+              ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε}", "w = [wi - rate * (mi / up) / (sqrt(si / down) + 1e-8)\n     for wi, mi, si in zip(w, m, s)]",
+               "Momentum's direction, RMSprop's step size")]),
     "nadam": ("Adam's momentum still overshoots bends, just as plain momentum does.",
               "Add Nesterov's look ahead: use where the average will be after this step.",
-              [("m, s, hat{s}", "as in Adam"),
-               ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε}", "Adam", "was"),
-               ("w <- w - η frac{[[β_1 frac{m}{1 - β_1^{t+1}} + (1 - β_1) frac{g}{1 - β_1^t}]]}{sqrt{hat{s}} + ε}", "new: the top mixes the next step's average with the fresh slope")]),
+              [("m, s, hat{s}", "# m, s, up, down: as in Adam", "as in Adam"),
+               ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε}", "w = [wi - rate * (mi / up) / (sqrt(si / down) + 1e-8)\n     for wi, mi, si in zip(w, m, s)]", "Adam", "was"),
+               ("w <- w - η frac{[[β_1 frac{m}{1 - β_1^{t+1}} + (1 - β_1) frac{g}{1 - β_1^t}]]}{sqrt{hat{s}} + ε}",
+                "up1 = 1 - b1 ** (t + 1)\nw = [wi - rate * (b1 * mi / up1 + (1 - b1) * gi / up)\n     / (sqrt(si / down) + 1e-8)\n     for wi, mi, si, gi in zip(w, m, s, g)]",
+                "new: the top mixes the next step's average with the fresh slope")]),
     "adamw": ("In Adam, weight decay is added to the slope, so it is divided by each weight's step size as well: weights with big slopes are hardly kept small.",
               "Shrink every weight directly, by the same share, outside the division.",
-              [("g <- g + λ w", "Adam's weight decay: added to the slope, so later divided by $sqrt{hat{s}}$", "was"),
-               ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε} [[- η λ w]]", "new: every weight shrinks by the same share; $λ$ = 0.01")]),
+              [("g <- g + λ w", "g = [gi + decay * wi for gi, wi in zip(g, w)]", "Adam's weight decay: added to the slope, so later divided by $sqrt{hat{s}}$", "was"),
+               ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε} [[- η λ w]]", "w = [wi - rate * (mi / up) / (sqrt(si / down) + 1e-8)\n     - rate * decay * wi\n     for wi, mi, si in zip(w, m, s)]",
+                "new: every weight shrinks by the same share; $λ$ = 0.01")]),
     "muon": ("Every optimizer above treats each weight on its own. In a layer, a few strong directions then take over each step, and the rest are barely learned.",
              "Treat the layer's momentum as one matrix and give every direction in it the same length.",
-             [("M <- β M + G", "$G$: the slopes of one layer, as a matrix; $M$: its speed"),
-              ("G + β M = U Σ V^T", "split into directions ($U$, $V$) and their strengths $Σ$, as in Nesterov"),
-              ("[[O = U V^T]]", "new: every strength set to 1 (found with five Newton–Schulz steps)"),
-              ("W <- W - η · 0.2 sqrt{max(r, c)} · [[O]]", "$r × c$: the shape of the layer. Biases and the output layer still use AdamW")]),
+             [("M <- β M + G", "m = [beta * mi + gi for mi, gi in zip(m, g)]", "$G$: the slopes of one layer, as a matrix; $M$: its speed"),
+              ("G + β M = U Σ V^T", "ahead = [gi + beta * mi for mi, gi in zip(m, g)]\nlayers = world.matrices(ahead)",
+               "as in Nesterov, then cut into one matrix per layer. $U$, $V$: its directions, $Σ$: their strengths"),
+              ("[[O = U V^T]]", "o = world.orthogonalize(layer)", "new: every strength set to 1 (five Newton–Schulz steps)"),
+              ("W <- W - η · 0.2 sqrt{max(r, c)} · [[O]]", "size = 0.2 * sqrt(max(len(layer), len(layer[0])))\nsteps.append([[size * x for x in row] for row in o])\nw = [wi - rate * oi for wi, oi in zip(w, step)]",
+               "$r × c$: the shape of the layer. Biases and the output layer still use AdamW")]),
     "noise_muon": ("Muon turns every direction up to full length, the noise of the batch included.",
                    "Measure the noise from the two halves of each batch, and shrink the directions buried in it to a plain SGD step.",
-                   [("M <- β M + G,   G + β M = U Σ V^T", "as in Muon"),
-                    ("O = U V^T", "Muon: every strength becomes 1", "was"),
-                    ("O = U [[frac{Σ}{sqrt{Σ^2 + τ^2}}]] V^T", "new: $τ$ is how big pure noise looks, measured from the gap between the two halves of the batch. Far above it a strength becomes 1, as in Muon; deep in it, it stays a plain step")]),
+                   [("M <- β M + G,   G + β M = U Σ V^T", "", "as in Muon"),
+                    ("O = U V^T", "o = world.orthogonalize(layer)", "Muon: every strength becomes 1", "was"),
+                    ("O = U [[frac{Σ}{sqrt{Σ^2 + τ^2}}]] V^T", "",
+                     "new: $τ$ is how big pure noise looks, measured from the gap between the two halves of the batch. Far above it a strength becomes 1, as in Muon; deep in it, it stays a plain step. Not in the editor: it needs the singular values")]),
 }
+
+def _esc(text):
+    """Escape for HTML. (Not html.escape: the html module is left out of the Python that runs in the browser.)"""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
 
 def _math(src):
     """The small notation of WHY as MathML, which browsers draw themselves: fractions, roots, hats, sub- and superscripts,
     and <mrow class="new"> around what is new."""
-    import html
-
     def group(s, i):  # s[i] is "{": the text up to the matching "}", and where it ends
         depth = 0
         for j in range(i, len(s)):
@@ -224,10 +239,10 @@ def _math(src):
                 j = i + 1
                 while c.isascii() and j < len(s) and s[j].isascii() and s[j].isalpha():
                     j += 1
-                add(f"<mi>{html.escape(s[i:j])}</mi>"); i = j
+                add(f"<mi>{_esc(s[i:j])}</mi>"); i = j
             else:
                 fixed = ' stretchy="false"' if c in "()" else ""
-                add(f"<mo{fixed}>{html.escape({'-': '−', '*': '·'}.get(c, c))}</mo>"); i += 1
+                add(f"<mo{fixed}>{_esc({'-': '−', '*': '·'}.get(c, c))}</mo>"); i += 1
         return "".join(a[0] for a in atoms)
 
     return f'<math displaystyle="true">{walk(src)}</math>'
@@ -235,16 +250,14 @@ def _math(src):
 
 def _note(text):
     """A note: plain words, with $...$ parts as math."""
-    import html
-
     parts = text.split("$")
-    return "".join(_math(p).replace(' displaystyle="true"', "") if k % 2 else html.escape(p) for k, p in enumerate(parts))
+    return "".join(_math(p).replace(' displaystyle="true"', "") if k % 2 else _esc(p) for k, p in enumerate(parts))
 
 
 for _n in NODES:
     _problem, _fix, _rule = WHY[_n["key"]]
     _n.update(problem=_problem, fix=_fix,
-              rule=[{"eq": _math(r[0]), "why": _note(r[1]), "was": len(r) > 2} for r in _rule])
+              rule=[{"eq": _math(r[0]), "code": r[1], "why": _note(r[2]), "was": len(r) > 3} for r in _rule])
 
 
 def _plane(deltas, turns=300):

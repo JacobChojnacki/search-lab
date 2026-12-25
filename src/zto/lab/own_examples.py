@@ -59,7 +59,7 @@ PLAIN = '''def search(world, rate=1.0, batch=16):
     w = world.start
     while True:
         g = world.slope(w, batch)
-        w = [a - rate * b for a, b in zip(w, g)]
+        w = [wi - rate * gi for wi, gi in zip(w, g)]
 '''
 
 BY_HAND = '''from math import sqrt
@@ -232,7 +232,7 @@ GD = '''def search(world, rate=1.0):
     w = world.start
     while True:
         g = world.slope(w, world.examples)
-        w = [a - rate * b for a, b in zip(w, g)]
+        w = [wi - rate * gi for wi, gi in zip(w, g)]
 '''
 
 SGD = PLAIN
@@ -243,8 +243,8 @@ MOMENTUM = '''def search(world, rate=0.3, beta=0.9):
     m = [0.0] * world.dim       # speed
     while True:
         g = world.slope(w)
-        m = [beta * a + b for a, b in zip(m, g)]
-        w = [a - rate * b for a, b in zip(w, m)]
+        m = [beta * mi + gi for mi, gi in zip(m, g)]
+        w = [wi - rate * mi for wi, mi in zip(w, m)]
 '''
 
 NESTEROV = '''def search(world, rate=0.3, beta=0.9):
@@ -253,9 +253,9 @@ NESTEROV = '''def search(world, rate=0.3, beta=0.9):
     m = [0.0] * world.dim       # speed
     while True:
         g = world.slope(w)
-        m = [beta * a + b for a, b in zip(m, g)]
-        ahead = [b + beta * a for a, b in zip(m, g)]
-        w = [a - rate * b for a, b in zip(w, ahead)]
+        m = [beta * mi + gi for mi, gi in zip(m, g)]
+        ahead = [gi + beta * mi for mi, gi in zip(m, g)]
+        w = [wi - rate * ai for wi, ai in zip(w, ahead)]
 '''
 
 ADAGRAD = '''from math import sqrt
@@ -266,10 +266,10 @@ def search(world, rate=1.0):
     s = [0.0] * world.dim       # squared slopes
     while True:
         g = world.slope(w)
-        s = [a + b * b
-             for a, b in zip(s, g)]
-        w = [a - rate * b / (sqrt(c) + 1e-8)
-             for a, b, c in zip(w, g, s)]
+        s = [si + gi * gi
+             for si, gi in zip(s, g)]
+        w = [wi - rate * gi / (sqrt(si) + 1e-8)
+             for wi, gi, si in zip(w, g, s)]
 '''
 
 RMSPROP = '''from math import sqrt
@@ -280,10 +280,10 @@ def search(world, rate=0.1, beta=0.9):
     s = [0.0] * world.dim       # squared slopes
     while True:
         g = world.slope(w)
-        s = [beta * a + (1 - beta) * b * b
-             for a, b in zip(s, g)]
-        w = [a - rate * b / (sqrt(c) + 1e-8)
-             for a, b, c in zip(w, g, s)]
+        s = [beta * si + (1 - beta) * gi * gi
+             for si, gi in zip(s, g)]
+        w = [wi - rate * gi / (sqrt(si) + 1e-8)
+             for wi, gi, si in zip(w, g, s)]
 '''
 
 _ADAM_START = '''from math import sqrt
@@ -297,25 +297,27 @@ def search(world, rate=0.1, b1=0.9, b2=0.999{extra}):
     while True:
         t += 1
         g = world.slope(w)
-        m = [b1 * a + (1 - b1) * b for a, b in zip(m, g)]
-        s = [b2 * a + (1 - b2) * b * b for a, b in zip(s, g)]
+        m = [b1 * mi + (1 - b1) * gi
+             for mi, gi in zip(m, g)]
+        s = [b2 * si + (1 - b2) * gi * gi
+             for si, gi in zip(s, g)]
         up = 1 - b1 ** t        # both start at zero,
         down = 1 - b2 ** t      # so scale them up
 '''
 
-ADAM = _ADAM_START.format(extra="", doc="Adam: momentum and RMSprop together.") + '''        w = [a - rate * (p / up) / (sqrt(q / down) + 1e-8)
-             for a, p, q in zip(w, m, s)]
+ADAM = _ADAM_START.format(extra="", doc="Adam: momentum and RMSprop together.") + '''        w = [wi - rate * (mi / up) / (sqrt(si / down) + 1e-8)
+             for wi, mi, si in zip(w, m, s)]
 '''
 
-NADAM = _ADAM_START.format(extra="", doc="NAdam: Adam that leans into the next step.") + '''        next_up = 1 - b1 ** (t + 1)
-        w = [a - rate * (b1 * p / next_up + (1 - b1) * b / up)
-             / (sqrt(q / down) + 1e-8)
-             for a, p, q, b in zip(w, m, s, g)]
+NADAM = _ADAM_START.format(extra="", doc="NAdam: Adam that leans into the next step.") + '''        up1 = 1 - b1 ** (t + 1)  # one step ahead
+        w = [wi - rate * (b1 * mi / up1 + (1 - b1) * gi / up)
+             / (sqrt(si / down) + 1e-8)
+             for wi, mi, si, gi in zip(w, m, s, g)]
 '''
 
-ADAMW = _ADAM_START.format(extra=", decay=0.01", doc="AdamW: Adam, and every weight shrinks a little.") + '''        w = [a - rate * (p / up) / (sqrt(q / down) + 1e-8)
-             - rate * decay * a
-             for a, p, q in zip(w, m, s)]
+ADAMW = _ADAM_START.format(extra=", decay=0.01", doc="AdamW: Adam, and every weight shrinks a little.") + '''        w = [wi - rate * (mi / up) / (sqrt(si / down) + 1e-8)
+             - rate * decay * wi
+             for wi, mi, si in zip(w, m, s)]
 '''
 
 MUON = '''from math import sqrt
@@ -326,8 +328,8 @@ def search(world, rate=0.1, beta=0.95):
     m = [0.0] * world.dim       # speed
     while True:
         g = world.slope(w)
-        m = [beta * a + b for a, b in zip(m, g)]
-        ahead = [b + beta * a for a, b in zip(m, g)]
+        m = [beta * mi + gi for mi, gi in zip(m, g)]
+        ahead = [gi + beta * mi for mi, gi in zip(m, g)]
         layers = world.matrices(ahead)
         steps = []
         for layer in layers[:-1]:
@@ -336,7 +338,7 @@ def search(world, rate=0.1, beta=0.95):
             steps.append([[size * x for x in row] for row in o])
         steps.append(layers[-1])    # output layer: a plain step
         step = world.flat(steps)
-        w = [a - rate * b for a, b in zip(w, step)]
+        w = [wi - rate * oi for wi, oi in zip(w, step)]
 '''
 
 EXAMPLES = {
