@@ -97,16 +97,19 @@ function guide() {
   let g = catalog.guide[K]?.[key];
   if (!g) return box.replaceChildren(el("p", { className: "small", textContent: "No explanation for this method yet." }));
   const tree = g.tree && Tree.node(g.tree), net = tree && !g.rule;
-  if (net) g = { idea: tree.fix, strong: tree.picture, weak: tree.careful, rule: tree.rule.filter(r => !r.was), tree: g.tree };
-  const from = net && tree.parents.length ? tree.parents.map(k => Tree.node(k).title).join(" and ") : "";
+  if (net) g = { problem: tree.problem, fix: tree.fix, price: tree.price + (tree.note ? ` ${tree.note}` : ""), rule: tree.rule, tree: g.tree };
+  const from = net && tree.parents.length ? tree.parents.map(k => Tree.node(k).title).join(" and ") : "", dot = i => el("i", { className: "dot", style: `background:var(--m${i})` });
   box.replaceChildren(
-    el("header", {}, el("h3", { textContent: m.title }), el("p", { className: "picture", textContent: m.picture })),
-    el("dl", { className: "fixes" }, el("dt", { textContent: "What it does" }), el("dd", { className: "fix", textContent: g.idea }),
-      el("dt", { textContent: net ? "Picture it" : "Shines" }), el("dd", { textContent: g.strong }),
-      el("dt", { textContent: net ? "Watch out" : "Struggles" }), el("dd", { textContent: g.weak })),
+    el("header", {}, el("h3", { textContent: m.title }), el("p", { className: "picture", textContent: net ? tree.picture : m.picture }),
+      ...(catalog.families?.[m.family] ? [el("p", { className: "small", textContent: catalog.families[m.family] })] : [])),
+    el("dl", { className: "fixes pfp" },
+      ...(g.problem ? [el("dt", {}, dot(0), "Problem"), el("dd", { textContent: g.problem })] : []),
+      el("dt", {}, dot(1), "Fix"), el("dd", { className: "fix", textContent: g.fix }),
+      el("dt", { textContent: "Price" }), el("dd", { textContent: g.price })),
     el("h4", { textContent: "The rule" }),
-    ...(from ? [el("p", { className: "small" }, el("mark", { className: "key", textContent: "Marked" }), ` is new compared with ${from}.`)] : []),
+    ...(from ? [el("p", { className: "small" }, el("span", { className: "key old", textContent: `what ${from} did` }), " → ", el("span", { className: "key new", textContent: `what ${m.title} does instead` }))] : []),
     Tree.ruleBox(g.rule, net ? "Python, as in the editor" : g.tree ? "Python, as in the editor (x for w)" : "Python sketch: the core lines"),
+    el("p", { className: "small", textContent: "Point at a symbol to see it in both columns." }),
     ...(g.tree ? [el("p", {}, el("button", { textContent: `Where ${Tree.node(g.tree).title} comes from, and what it fixed`, onclick: () => Tree.goto(g.tree) }))] : []));
 }
 function knobs(i) {

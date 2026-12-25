@@ -75,8 +75,10 @@ right rate reached 0.13.
 
 ## Where optimizers come from
 
-The **Optimizers** tab is a family tree, from gradient descent (1847) to Muon (2024). Each one says, in plain words, which
-problem of its parent it fixed, gives a picture to remember it by, and shows what our own runs say about the pair, including
+The **Optimizers** tab starts from one idea: every optimizer answers three questions (which slope, which way, how far for each
+weight) and then takes the same step, $w \leftarrow w - \eta\,D/S$, with a direction $D$ and a scale $S$. A side-by-side table
+shows all eleven filling in those two slots. The family tree goes from gradient descent (1847) to Muon (2024). Each one says, in plain words, which
+problem of its parent it fixed, what that costs, gives a picture to remember it by, and shows what our own runs say about the pair, including
 where the newer one does worse. Click one and both train side by side as two balls rolling down a 3D hill. The hill is not a
 made-up surface: it is the real loss of that network, measured over the flat slice of its weights in which the two trainings
 moved most (that slice holds 85 to 99% of their movement, and the caption says how much). Its rule is there as a few lines of code, with the lines that are new compared with its

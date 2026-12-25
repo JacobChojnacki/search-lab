@@ -81,6 +81,27 @@ body.playing main>*:not(.arena){display:none}
 #printed{margin:0;max-height:140px;overflow:auto;padding:8px 10px;background:var(--plane);font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
 #words td,#words th{padding:6px 8px 6px 0;font-size:14px}#words td:last-child{white-space:nowrap;color:var(--soft)}#words code{display:block;font:600 13px/1.5 ui-monospace,Menlo,Consolas,monospace}#words td span{color:var(--soft)}
 @media(max-width:1100px){#coder{display:flex}.code{height:420px}}@media(max-width:640px){.code pre,.code textarea{font-size:16px;padding-left:36px}.code pre span::before{width:26px;font-size:13px}}
+/* the optimizers page: three questions, the template, the side-by-side table */
+#treeintro{display:grid;gap:8px;max-width:90ch}#treeintro .lead{margin:0;font-size:17px;line-height:1.45}#treeintro .small{color:var(--soft);font-size:14px;margin:0}
+.three{margin:0;padding-left:22px;display:grid;gap:4px;line-height:1.45}.three b{font-weight:600}
+.templ{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 14px;background:var(--plane);border-radius:4px;width:max-content;max-width:100%}.templ math{font-size:24px}
+.mathin math{font-size:1.1em}.words summary{font-size:14px;color:var(--soft)}.words dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0;font-size:14px}.words dt{font-weight:600}.words dd{margin:0;color:var(--soft)}
+.treeview{margin-top:4px;width:max-content}.treebody[hidden],.treetable[hidden]{display:none}
+.treetable{display:grid;gap:8px}.treetable .small{color:var(--soft);font-size:14px;margin:0}.treetable .scroll{overflow-x:auto}
+.compare{border-collapse:collapse;width:100%;min-width:860px;font-size:14px}.compare th,.compare td{padding:9px 12px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:middle}
+.compare thead th{font-size:12px;font-weight:600;color:var(--soft);text-transform:uppercase;letter-spacing:.05em}.compare tbody th span{color:var(--soft);font-weight:400}
+.compare tbody tr{cursor:pointer}.compare tbody tr:hover,.compare tbody tr:focus{background:var(--plane);outline:none}.compare math{font-size:17px}
+.compare .change code{font:12.5px ui-monospace,Menlo,Consolas,monospace;padding:1px 5px;border-radius:3px;white-space:nowrap}
+.tok-old{background:color-mix(in oklab,var(--m0) 22%,transparent);border-radius:2px}.tok-new{background:color-mix(in oklab,var(--m1) 26%,transparent);border-radius:2px}
+mrow.old{background:color-mix(in oklab,var(--m0) 22%,transparent);border-radius:3px;padding:1px 3px;box-shadow:inset 0 -2px 0 var(--m0)}
+.rule .was{opacity:.7}
+.key.old{background:color-mix(in oklab,var(--m0) 22%,transparent);box-shadow:inset 0 -2px 0 var(--m0);padding:1px 5px;border-radius:3px}.key.new{background:color-mix(in oklab,var(--m1) 26%,transparent);box-shadow:inset 0 -2px 0 var(--m1);padding:1px 5px;border-radius:3px}
+.node .template{line-height:2}
+.sym-g{color:var(--m2)}.sym-m{color:var(--m3)}.sym-s{color:light-dark(#8c6f00,#d9bf55)}
+.sym.lit{background:color-mix(in oklab,var(--ink) 16%,transparent);border-radius:2px;outline:1px solid color-mix(in oklab,var(--ink) 40%,transparent)}
+.pfp dt{display:flex;align-items:center}.pfp .dot{width:9px;height:9px}
+.bars{display:grid;gap:5px}.bars .small{margin:0}.bar{display:grid;grid-template-columns:minmax(90px,max-content) 1fr 70px;gap:10px;align-items:center;font-size:14px}
+.bar i{display:block;height:12px;background:var(--plane);border-radius:2px;overflow:hidden}.bar b{display:block;height:100%;border-radius:2px}.bar span:last-child{font-variant-numeric:tabular-nums;color:var(--soft)}
 /* how the lab's methods work */
 .guide{display:grid;gap:10px;margin-top:8px;padding-top:18px;border-top:1px solid var(--rule)}.guide h2{margin:0}.guide .small{color:var(--soft);font-size:14px;margin:0}
 .gtabs{display:flex;flex-wrap:wrap;gap:6px}.gtabs button{display:flex;align-items:center;gap:8px;min-height:38px;padding:0 12px}.gtabs button[aria-selected=true]{border-color:var(--ink);box-shadow:inset 0 -3px 0 var(--c)}
@@ -95,7 +116,7 @@ body.playing main>*:not(.arena){display:none}
 .dot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;margin-right:6px}
 .rule{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 18px;align-items:center;background:var(--plane);border-radius:4px;padding:12px 16px 14px}
 .rule .head{font-size:12px;font-weight:600;color:var(--soft);padding-bottom:4px;border-bottom:1px solid var(--rule)}
-.rule .line{margin:0;padding:6px 9px;border-radius:3px;background:color-mix(in oklab,var(--bg) 55%,transparent);font:12.5px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}.rule .line span{display:block;padding-left:4ch;text-indent:-4ch}.rule .line.none{background:none;color:var(--soft)}
+.rule .line{margin:0;padding:6px 9px;border-radius:3px;background:color-mix(in oklab,var(--bg) 55%,transparent);font:12.5px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}.rule .line>span{display:block;padding-left:4ch;text-indent:-4ch}.rule .line>span>span{text-indent:0}.rule .line.none{background:none;color:var(--soft)}
 .rule .eq{padding-top:10px}.rule .line{margin-top:10px}.rule .why{grid-column:1/-1}
 .rule .eq{white-space:nowrap;line-height:1.3;overflow-x:auto;min-width:0}.guide,#gcard{min-width:0}
 .rule .why{font-size:13px;line-height:1.4;color:var(--soft);padding-bottom:6px;border-bottom:1px solid color-mix(in oklab,var(--rule) 60%,transparent)}.rule .why:last-child{border-bottom:0;padding-bottom:0}

@@ -227,64 +227,79 @@ RICH = '''def search(world):
 
 # ---- the optimizers of the family tree, each as code that gives the same run as the built-in one ----
 
+# Every optimizer of the family tree in one shape: memory (m, s), then a direction d and a scale S per weight, then
+# the same step w <- w - rate * d / S. Next to each other, two of them differ only in the lines that matter.
+_STEP = '''        w = [wi - rate * di / Si
+             for wi, di, Si in zip(w, d, S)]
+'''
+
 GD = '''def search(world, rate=1.0):
     \"\"\"Gradient descent: the exact slope, from every example.\"\"\"
     w = world.start
+    S = [1.0] * world.dim       # the same step for every weight
     while True:
         g = world.slope(w, world.examples)
-        w = [wi - rate * gi for wi, gi in zip(w, g)]
-'''
+        d = g
+''' + _STEP
 
-SGD = PLAIN
+SGD = '''def search(world, rate=1.0, batch=16):
+    \"\"\"SGD: the slope from a small random batch.\"\"\"
+    w = world.start
+    S = [1.0] * world.dim       # the same step for every weight
+    while True:
+        g = world.slope(w, batch)
+        d = g
+''' + _STEP
 
 MOMENTUM = '''def search(world, rate=0.3, beta=0.9):
     \"\"\"Momentum: keep part of the last step.\"\"\"
     w = world.start
+    S = [1.0] * world.dim       # the same step for every weight
     m = [0.0] * world.dim       # speed
     while True:
         g = world.slope(w)
         m = [beta * mi + gi for mi, gi in zip(m, g)]
-        w = [wi - rate * mi for wi, mi in zip(w, m)]
-'''
+        d = m
+''' + _STEP
 
 NESTEROV = '''def search(world, rate=0.3, beta=0.9):
     \"\"\"Nesterov: step where the speed is taking you.\"\"\"
     w = world.start
+    S = [1.0] * world.dim       # the same step for every weight
     m = [0.0] * world.dim       # speed
     while True:
         g = world.slope(w)
         m = [beta * mi + gi for mi, gi in zip(m, g)]
-        ahead = [gi + beta * mi for mi, gi in zip(m, g)]
-        w = [wi - rate * ai for wi, ai in zip(w, ahead)]
-'''
+        d = [gi + beta * mi for mi, gi in zip(m, g)]
+''' + _STEP
 
 ADAGRAD = '''from math import sqrt
 
 def search(world, rate=1.0):
     \"\"\"Adagrad: every weight gets its own step size.\"\"\"
     w = world.start
-    s = [0.0] * world.dim       # squared slopes
+    s = [0.0] * world.dim       # size memory: squared slopes
     while True:
         g = world.slope(w)
         s = [si + gi * gi
              for si, gi in zip(s, g)]
-        w = [wi - rate * gi / (sqrt(si) + 1e-8)
-             for wi, gi, si in zip(w, g, s)]
-'''
+        d = g
+        S = [sqrt(si) + 1e-8 for si in s]
+''' + _STEP
 
 RMSPROP = '''from math import sqrt
 
 def search(world, rate=0.1, beta=0.9):
     \"\"\"RMSprop: the same, but old slopes fade away.\"\"\"
     w = world.start
-    s = [0.0] * world.dim       # squared slopes
+    s = [0.0] * world.dim       # size memory: squared slopes
     while True:
         g = world.slope(w)
         s = [beta * si + (1 - beta) * gi * gi
              for si, gi in zip(s, g)]
-        w = [wi - rate * gi / (sqrt(si) + 1e-8)
-             for wi, gi, si in zip(w, g, s)]
-'''
+        d = g
+        S = [sqrt(si) + 1e-8 for si in s]
+''' + _STEP
 
 _ADAM_START = '''from math import sqrt
 
@@ -292,7 +307,7 @@ def search(world, rate=0.1, b1=0.9, b2=0.999{extra}):
     \"\"\"{doc}\"\"\"
     w = world.start
     m = [0.0] * world.dim       # speed
-    s = [0.0] * world.dim       # squared slopes
+    s = [0.0] * world.dim       # size memory: squared slopes
     t = 0
     while True:
         t += 1
@@ -305,19 +320,20 @@ def search(world, rate=0.1, b1=0.9, b2=0.999{extra}):
         down = 1 - b2 ** t      # so scale them up
 '''
 
-ADAM = _ADAM_START.format(extra="", doc="Adam: momentum and RMSprop together.") + '''        w = [wi - rate * (mi / up) / (sqrt(si / down) + 1e-8)
-             for wi, mi, si in zip(w, m, s)]
+_ADAM_SCALE = '''        S = [sqrt(si / down) + 1e-8 for si in s]
 '''
+
+ADAM = _ADAM_START.format(extra="", doc="Adam: momentum and RMSprop together.") + '''        d = [mi / up for mi in m]
+''' + _ADAM_SCALE + _STEP
 
 NADAM = _ADAM_START.format(extra="", doc="NAdam: Adam that leans into the next step.") + '''        up1 = 1 - b1 ** (t + 1)  # one step ahead
-        w = [wi - rate * (b1 * mi / up1 + (1 - b1) * gi / up)
-             / (sqrt(si / down) + 1e-8)
-             for wi, mi, si, gi in zip(w, m, s, g)]
-'''
+        d = [b1 * mi / up1 + (1 - b1) * gi / up
+             for mi, gi in zip(m, g)]
+''' + _ADAM_SCALE + _STEP
 
-ADAMW = _ADAM_START.format(extra=", decay=0.01", doc="AdamW: Adam, and every weight shrinks a little.") + '''        w = [wi - rate * (mi / up) / (sqrt(si / down) + 1e-8)
-             - rate * decay * wi
-             for wi, mi, si in zip(w, m, s)]
+ADAMW = _ADAM_START.format(extra=", decay=0.01", doc="AdamW: Adam, and every weight shrinks a little.") + '''        d = [mi / up for mi in m]
+''' + _ADAM_SCALE + '''        w = [wi - rate * di / Si - rate * decay * wi
+             for wi, di, Si in zip(w, d, S)]
 '''
 
 MUON = '''from math import sqrt
@@ -325,21 +341,19 @@ MUON = '''from math import sqrt
 def search(world, rate=0.1, beta=0.95):
     \"\"\"Muon, simplified: whole layers, every direction equal.\"\"\"
     w = world.start
+    S = [1.0] * world.dim       # each layer scales itself below
     m = [0.0] * world.dim       # speed
     while True:
         g = world.slope(w)
         m = [beta * mi + gi for mi, gi in zip(m, g)]
-        ahead = [gi + beta * mi for mi, gi in zip(m, g)]
-        layers = world.matrices(ahead)
-        steps = []
-        for layer in layers[:-1]:
+        d = [gi + beta * mi for mi, gi in zip(m, g)]
+        layers = world.matrices(d)
+        for k, layer in enumerate(layers[:-1]):
             size = 0.2 * sqrt(max(len(layer), len(layer[0])))
             o = world.orthogonalize(layer)
-            steps.append([[size * x for x in row] for row in o])
-        steps.append(layers[-1])    # output layer: a plain step
-        step = world.flat(steps)
-        w = [wi - rate * oi for wi, oi in zip(w, step)]
-'''
+            layers[k] = [[size * x for x in row] for row in o]
+        d = world.flat(layers)
+''' + _STEP
 
 EXAMPLES = {
     "landscape": [["Roll down, then jump", SEARCH], ["A shaky compass", SHAKY], ["Only darts, no slope", DARTS]],

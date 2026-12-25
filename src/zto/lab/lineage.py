@@ -107,70 +107,103 @@ FAMILIES = ["one rate for all", "a rate per weight", "whole matrices"]
 # The rule is written in a small notation that _math turns into HTML: frac{a}{b}, sqrt{a}, hat{a}, x_t, x^{t+1}, <- for
 # "becomes", and [[...]] around what is new compared with the parent. A third item "was" marks a line of the parent's rule
 # shown for comparison. In notes, $...$ is math.
+# Every optimizer fills the same template, w <- w - eta * D / S (- eta * lambda * w for AdamW): a direction D and a
+# scale S per weight. For each node: the problem its parent had, the fix, the price it pays, an optional note, a picture
+# (always the ball on the hill), the row of the comparison table, the one change in code, and the rule.
+# Rules use a small notation that _math turns into MathML: frac{a}{b}, sqrt{a}, hat{a}, x_t, x^{t+1}, <- for "becomes",
+# [[...]] around what changed. A row ending in "was" is the parent's version, shown faded above the new one, with its
+# changed part marked in the parent's colour. In notes, $...$ is math. The code beside each row is in the editor snippet.
 WHY = {
-    "gd": (None,
-           "The slope of the loss tells every weight which way is down. Take a small step that way, and repeat.",
-           [("g = ∇L_{all}(w)", "g = world.slope(w, world.examples)", "the slope, computed from every example"),
-            ("w <- w - η g", "w = [wi - rate * gi for wi, gi in zip(w, g)]", "a small step downhill; $η$ is the step size (rate)")]),
-    "sgd": ("Gradient descent looks at every example before it takes a single step. With many examples, each step takes ages.",
-            "Guess the slope from a small random batch. Each step is rougher, but the same work buys many more of them.",
-            [("g = ∇L_{[[B]]}(w)", "g = world.slope(w, batch)", "$B$: a small random batch, new at every step"),
-             ("w <- w - η g", "w = [wi - rate * gi for wi, gi in zip(w, g)]", "unchanged")]),
-    "momentum": ("SGD zigzags across narrow valleys and wobbles with every batch.",
-                 "Keep part of the last step. The wobbles cancel out, and speed builds up along the valley floor.",
-                 [("g = ∇L_B(w)", "g = world.slope(w)", "the slope from a batch, as in SGD"),
-                  ("[[m <- β m + g]]", "m = [beta * mi + gi for mi, gi in zip(m, g)]", "new: the speed $m$ keeps $β$ = 0.9 of the last step"),
-                  ("w <- w - η [[m]]", "w = [wi - rate * mi for wi, mi in zip(w, m)]", "step along the speed, not along the slope")]),
-    "nesterov": ("Momentum notices a bend only after it has flown past it.",
-                 "Step from where the speed is about to carry you, so it brakes before the bend.",
-                 [("m <- β m + g", "m = [beta * mi + gi for mi, gi in zip(m, g)]", "the speed, as in Momentum"),
-                  ("w <- w - η [[(g + β m)]]", "ahead = [gi + beta * mi for mi, gi in zip(m, g)]\nw = [wi - rate * ai for wi, ai in zip(w, ahead)]",
-                   "new: the slope plus where the speed goes next")]),
-    "adagrad": ("One step size for all weights is too big for some and too small for others, for example when one input is in metres and another in kilometres.",
-                "Divide each weight's step by the size of all its past slopes: busy weights take short steps, quiet ones long.",
-                [("[[s <- s + g^2]]", "s = [si + gi * gi\n     for si, gi in zip(s, g)]", "new: $s$ adds up the squared slopes, one number per weight"),
-                 ("w <- w - η [[frac{g}{sqrt{s} + ε}]]", "w = [wi - rate * gi / (sqrt(si) + 1e-8)\n     for wi, gi, si in zip(w, g, s)]",
-                  "new: each step is divided by that weight's own history; $ε$ = 1e-8 only avoids dividing by zero")]),
-    "rmsprop": ("Adagrad adds up every slope it has ever seen. The sum only grows, so its steps shrink until they die out.",
-                "Keep a fading average of the squared slopes instead, so a weight that has gone quiet gets its stride back.",
-                [("s <- s + g^2", "s = [si + gi * gi\n     for si, gi in zip(s, g)]", "Adagrad: the sum of every squared slope", "was"),
-                 ("s <- [[β]] s + [[(1 - β)]] g^2", "s = [beta * si + (1 - beta) * gi * gi\n     for si, gi in zip(s, g)]",
-                  "new: keep $β$ = 0.9 of the old average, add a tenth of the new squared slope"),
-                 ("w <- w - η frac{g}{sqrt{s} + ε}", "w = [wi - rate * gi / (sqrt(si) + 1e-8)\n     for wi, gi, si in zip(w, g, s)]", "unchanged")]),
-    "adam": ("Momentum remembers the direction but has one step size for all weights. RMSprop has a step size per weight but no memory of direction.",
-             "Use both. And because both averages start at zero, scale them up during the first steps.",
-             [("m <- β_1 m + (1 - β_1) g", "m = [b1 * mi + (1 - b1) * gi\n     for mi, gi in zip(m, g)]", "direction, as in Momentum (now an average)"),
-              ("s <- β_2 s + (1 - β_2) g^2", "s = [b2 * si + (1 - b2) * gi * gi\n     for si, gi in zip(s, g)]", "size, as in RMSprop"),
-              ("[[hat{m} = frac{m}{1 - β_1^t}]],  [[hat{s} = frac{s}{1 - β_2^t}]]", "up = 1 - b1 ** t\ndown = 1 - b2 ** t",
-               "new: undo the start at zero; $t$ counts the steps. In the code: mi / up and si / down"),
-              ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε}", "w = [wi - rate * (mi / up) / (sqrt(si / down) + 1e-8)\n     for wi, mi, si in zip(w, m, s)]",
-               "Momentum's direction, RMSprop's step size")]),
-    "nadam": ("Adam's momentum still overshoots bends, just as plain momentum does.",
-              "Add Nesterov's look ahead: use where the average will be after this step.",
-              [("m, s, hat{s}", "# m, s, up, down: as in Adam", "as in Adam"),
-               ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε}", "w = [wi - rate * (mi / up) / (sqrt(si / down) + 1e-8)\n     for wi, mi, si in zip(w, m, s)]", "Adam", "was"),
-               ("w <- w - η frac{[[β_1 frac{m}{1 - β_1^{t+1}} + (1 - β_1) frac{g}{1 - β_1^t}]]}{sqrt{hat{s}} + ε}",
-                "up1 = 1 - b1 ** (t + 1)\nw = [wi - rate * (b1 * mi / up1 + (1 - b1) * gi / up)\n     / (sqrt(si / down) + 1e-8)\n     for wi, mi, si, gi in zip(w, m, s, g)]",
-                "new: the top mixes the next step's average with the fresh slope")]),
-    "adamw": ("In Adam, weight decay is added to the slope, so it is divided by each weight's step size as well: weights with big slopes are hardly kept small.",
-              "Shrink every weight directly, by the same share, outside the division.",
-              [("g <- g + λ w", "g = [gi + decay * wi for gi, wi in zip(g, w)]", "Adam's weight decay: added to the slope, so later divided by $sqrt{hat{s}}$", "was"),
-               ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε} [[- η λ w]]", "w = [wi - rate * (mi / up) / (sqrt(si / down) + 1e-8)\n     - rate * decay * wi\n     for wi, mi, si in zip(w, m, s)]",
-                "new: every weight shrinks by the same share; $λ$ = 0.01")]),
-    "muon": ("Every optimizer above treats each weight on its own. In a layer, a few strong directions then take over each step, and the rest are barely learned.",
-             "Treat the layer's momentum as one matrix and give every direction in it the same length.",
-             [("M <- β M + G", "m = [beta * mi + gi for mi, gi in zip(m, g)]", "$G$: the slopes of one layer, as a matrix; $M$: its speed"),
-              ("G + β M = U Σ V^T", "ahead = [gi + beta * mi for mi, gi in zip(m, g)]\nlayers = world.matrices(ahead)",
-               "as in Nesterov, then cut into one matrix per layer. $U$, $V$: its directions, $Σ$: their strengths"),
-              ("[[O = U V^T]]", "o = world.orthogonalize(layer)", "new: every strength set to 1 (five Newton–Schulz steps)"),
-              ("W <- W - η · 0.2 sqrt{max(r, c)} · [[O]]", "size = 0.2 * sqrt(max(len(layer), len(layer[0])))\nsteps.append([[size * x for x in row] for row in o])\nw = [wi - rate * oi for wi, oi in zip(w, step)]",
-               "$r × c$: the shape of the layer. Biases and the output layer still use AdamW")]),
-    "noise_muon": ("Muon turns every direction up to full length, the noise of the batch included.",
-                   "Measure the noise from the two halves of each batch, and shrink the directions buried in it to a plain SGD step.",
-                   [("M <- β M + G,   G + β M = U Σ V^T", "", "as in Muon"),
-                    ("O = U V^T", "o = world.orthogonalize(layer)", "Muon: every strength becomes 1", "was"),
-                    ("O = U [[frac{Σ}{sqrt{Σ^2 + τ^2}}]] V^T", "",
-                     "new: $τ$ is how big pure noise looks, measured from the gap between the two halves of the batch. Far above it a strength becomes 1, as in Muon; deep in it, it stays a plain step. Not in the editor: it needs the singular values")]),
+    "gd": dict(
+        problem=None, fix="Step downhill along the slope, measured on all examples.", price="Every step needs a pass over all the data.",
+        picture="A ball that measures the whole hill before every step: sure, but slow.",
+        table=("all examples", "g", "1", "nothing"), change=None,
+        rule=[("g = ∇L_{all}(w)", "g = world.slope(w, world.examples)", "the slope, from every example"),
+              ("D = g", "d = g", "go straight down the slope"),
+              ("S = 1", "S = [1.0] * world.dim", "the same step for every weight")]),
+    "sgd": dict(
+        problem="Each step needs a pass over all the data.", fix="Estimate the slope from a small random batch.", price="The steps are noisy.",
+        picture="The same ball in fog, feeling only the ground under it: wrong in detail, right on average, and many more steps.",
+        table=("a batch", "g", "1", "nothing"), change=("world.slope(w, world.examples)", "world.slope(w, batch)"),
+        rule=[("g = ∇L_{[[all]]}(w)", "g = world.slope(w, world.examples)", "Gradient descent: every example", "was"),
+              ("g = ∇L_{[[B]]}(w)", "g = world.slope(w, batch)", "$B$: a small random batch, new at every step"),
+              ("D = g,   S = 1", "d = g", "")]),
+    "momentum": dict(
+        problem="Noisy steps zigzag across narrow valleys.", fix="Average the steps into a speed.", price="It overshoots.",
+        picture="A heavy ball: it keeps rolling, so the wobbles cancel and it speeds up along the valley.",
+        table=("a batch", "m", "1", "1: speed"), change=("d = g", "d = m"),
+        rule=[("[[m <- β m + g]]", "⟦m = [beta * mi + gi for mi, gi in zip(m, g)]⟧", "the speed $m$ keeps $β$ = 0.9 of the last step"),
+              ("D = [[g]]", "d = g", "SGD: the slope now", "was"),
+              ("D = [[m]]", "d = m", "go with the speed"),
+              ("S = 1", "S = [1.0] * world.dim", "")]),
+    "nesterov": dict(
+        problem="The speed reacts to a bend too late.", fix="Measure the slope where the speed is heading.", price="A small gain: often it looks like Momentum.",
+        picture="The heavy ball looks where it is rolling and brakes before the bend.",
+        table=("a batch", "g + β m", "1", "1: speed"), change=("d = m", "d = g + beta * m"),
+        rule=[("m <- β m + g", "m = [beta * mi + gi for mi, gi in zip(m, g)]", "the speed, as in Momentum"),
+              ("D = [[m]]", "d = m", "Momentum", "was"),
+              ("D = [[g + β m]]", "d = [gi + beta * mi for mi, gi in zip(m, g)]", "the slope plus where the speed goes next"),
+              ("S = 1", "S = [1.0] * world.dim", "")]),
+    "adagrad": dict(
+        problem="One step size fits no weight well: too big for some, too small for others.", fix="Scale each weight's step by its own slope history.",
+        price="The history only grows, so steps only shrink: training can stall.",
+        picture="A ball with its own stride in every direction: steep directions get short strides, and strides only ever shrink.",
+        table=("a batch", "g", "sqrt{s},  s = sum of g^2", "1: squares"), change=("S = 1", "S = sqrt(s) + eps"),
+        rule=[("[[s <- s + g^2]]", "s = [si + gi * gi\n     for si, gi in zip(s, g)]", "size memory: all squared slopes added up, per weight"),
+              ("D = g", "d = g", ""),
+              ("S = [[1]]", "S = [1.0] * world.dim", "SGD: the same step for every weight", "was"),
+              ("S = [[sqrt{s} + ε]]", "S = [sqrt(si) + 1e-8 for si in s]", "busy weights step short, quiet ones long; $ε$ only avoids dividing by zero")]),
+    "rmsprop": dict(
+        problem="Adagrad's history only grows, so it stalls.", fix="Forget old slopes: keep a fading average instead of a sum.", price="It has no speed, so it still wobbles.",
+        picture="The same strides, judged by the last few steps only, so they can grow again.",
+        table=("a batch", "g", "sqrt{s},  s fading", "1: squares"), change=("s = s + g*g", "s = beta*s + (1-beta)*g*g"),
+        rule=[("s <- [[s + g^2]]", "s = [si + gi * gi\n     for si, gi in zip(s, g)]", "Adagrad: a sum that only grows", "was"),
+              ("s <- [[β s + (1 - β) g^2]]", "s = [beta * si + (1 - beta) * gi * gi\n     for si, gi in zip(s, g)]", "keep $β$ = 0.9 of the old average, add a tenth of the new"),
+              ("D = g,   S = sqrt{s} + ε", "d = g\nS = [sqrt(si) + 1e-8 for si in s]", "as in Adagrad")]),
+    "adam": dict(
+        problem="Momentum has a speed but one step size; RMSprop has a step size per weight but no speed.", fix="Use both, and correct them for starting at zero.",
+        price="Weight decay ends up divided by the step size, so it acts unevenly.",
+        picture="A heavy ball with its own stride in every direction.",
+        table=("a batch", "hat{m}", "sqrt{hat{s}}", "2: speed, squares"), change=("d = m;  S = sqrt(s)", "d = m / up;  S = sqrt(s / down)"),
+        rule=[("m <- β_1 m + (1 - β_1) g", "m = [b1 * mi + (1 - b1) * gi\n     for mi, gi in zip(m, g)]", "speed, from Momentum (now an average)"),
+              ("s <- β_2 s + (1 - β_2) g^2", "s = [b2 * si + (1 - b2) * gi * gi\n     for si, gi in zip(s, g)]", "size memory, from RMSprop"),
+              ("D = [[frac{m}{1 - β_1^t}]] = hat{m}", "⟦up = 1 - b1 ** t⟧\nd = [mi ⟦/ up⟧ for mi in m]", "both averages start at zero; dividing by $1 - β^t$ undoes that ($t$ counts steps)"),
+              ("S = [[sqrt{frac{s}{1 - β_2^t}}]] + ε", "⟦down = 1 - b2 ** t⟧\nS = [sqrt(si ⟦/ down⟧) + 1e-8 for si in s]", "RMSprop's scale, corrected the same way")]),
+    "nadam": dict(
+        problem="Adam's speed overshoots bends, like Momentum's.", fix="Add Nesterov's look ahead to Adam.", price="A small gain over Adam.",
+        note="Here without Dozat's momentum schedule.", picture="Adam's ball, looking where it rolls.",
+        table=("a batch", "hat{m} one step ahead", "sqrt{hat{s}}", "2: speed, squares"), change=("d = m / up", "d = b1*m/up1 + (1-b1)*g/up"),
+        rule=[("m, s, S", "# m, s, up, down, S: as in Adam", "as in Adam"),
+              ("D = [[frac{m}{1 - β_1^t}]]", "d = [⟦mi⟧ / up for ⟦mi in m⟧]", "Adam", "was"),
+              ("D = [[β_1 frac{m}{1 - β_1^{t+1}} + (1 - β_1) frac{g}{1 - β_1^t}]]", "⟦up1 = 1 - b1 ** (t + 1)⟧\nd = [⟦b1 * mi / up1 + (1 - b1) * gi⟧ / up\n     for ⟦mi, gi in zip(m, g)⟧]",
+               "where the speed will be after this step, mixed with the fresh slope")]),
+    "adamw": dict(
+        problem="Adam's weight decay goes through the slope, so it gets scaled differently for every weight.", fix="Shrink the weights directly, outside the scaling.",
+        price="Its gain shows on new data, which this lab does not measure.", picture="Adam's ball on a rubber band to the middle: every weight is pulled back equally.",
+        table=("a batch", "hat{m}", "sqrt{hat{s}}", "2: speed, squares"), change=("g = g + decay*w", "w = w - rate*decay*w"),
+        rule=[("D, S", "# m, s, d, S: as in Adam", "as in Adam"),
+              ("g <- g [[+ λ w]]", "g = [gi ⟦+ decay * wi⟧ for gi, wi in zip(g, w)]", "Adam with weight decay: added to the slope, so later divided by $S$", "was"),
+              ("w <- w - η frac{D}{S} [[- η λ w]]", "w = [wi - rate * di / Si ⟦- rate * decay * wi⟧\n     for wi, di, Si in zip(w, d, S)]", "every weight shrinks by the same share; $λ$ = 0.01")]),
+    "muon": dict(
+        problem="Scaling each weight on its own lets a few strong directions take over a layer's step.", fix="Give every direction of a layer the same length.",
+        price="Extra matrix maths per step.", note="Only for the weight matrices of hidden layers: biases and the output layer use AdamW. The code here is simplified.",
+        picture="A ball pushed equally hard in every direction its layer can move, so weak directions move too.",
+        table=("a batch", "G + β M", "(M M^T)^{1/2}, per layer", "1: speed"), change=("S = sqrt(s) per weight", "d = orthogonalize(layer)"),
+        rule=[("M <- β M + G", "m = [beta * mi + gi for mi, gi in zip(m, g)]", "$G$: one layer's slopes as a matrix, $M$: its speed"),
+              ("D = G + β M", "d = [gi + beta * mi for mi, gi in zip(m, g)]", "as in Nesterov"),
+              ("S = [[sqrt{s}]],  per weight", "S = [sqrt(si) + 1e-8 for si in s]", "Adam and RMSprop: each weight divided by its own squared slopes", "was"),
+              ("frac{D}{S} = [[(D D^T)^{-1/2} D = U V^T]]", "o = world.orthogonalize(layer)",
+               "the same idea for a whole layer: divided by the square root of its squared slopes as a matrix, so every direction gets length 1"),
+              ("w <- w - η · 0.2 sqrt{max(r, c)} · U V^T", "size = 0.2 * sqrt(max(len(layer), len(layer[0])))\nlayers[k] = [[size * x for x in row] for row in o]", "$r × c$: the layer's shape")]),
+    "noise_muon": dict(
+        problem="Muon gives the noise directions of a batch full length too.", fix="Give full length only to directions louder than the noise.",
+        price="Did not beat Muon in our tests.", note="Not a published method; not in the editor, because it needs the singular values.",
+        picture="Muon's ball, ignoring pushes no louder than the hiss.",
+        table=("a batch", "G + β M", "(M M^T + τ^2 I)^{1/2}", "1: speed, noise"), change=("orthogonalize(layer)", "gate(layer, noise)"),
+        rule=[("M <- β M + G,   D = G + β M", "", "as in Muon"),
+              ("frac{D}{S} = [[(D D^T)^{-1/2}]] D", "o = world.orthogonalize(layer)", "Muon", "was"),
+              ("frac{D}{S} = [[(D D^T + τ^2 I)^{-1/2}]] D = U frac{Σ}{sqrt{Σ^2 + τ^2}} V^T", "",
+               "$τ$: how big pure noise looks, from the gap between the two halves of the batch. Strong directions get length 1, those inside the noise stay plain steps")]),
 }
 
 def _esc(text):
@@ -184,7 +217,7 @@ _SHORT = {"if", "on", "in", "of", "to", "by", "or", "is", "at"}
 _LIMITS = {"<mo>∑</mo>", "<mi>max</mi>", "<mi>min</mi>", "<mi>argmax</mi>", "<mi>argmin</mi>"}
 
 
-def _math(src):
+def _math(src, mark="new"):
     """The small notation of WHY as MathML, which browsers draw themselves: fractions, roots, hats, sub- and superscripts,
     and <mrow class="new"> around what is new."""
     def group(s, i):  # s[i] is "{": the text up to the matching "}", and where it ends
@@ -216,7 +249,7 @@ def _math(src):
                 add(f'<mover accent="true">{row(walk(a))}<mo>^</mo></mover>')
             elif s.startswith("[[", i):
                 j = s.index("]]", i)
-                add(f'<mrow class="new">{walk(s[i + 2:j])}</mrow>')
+                add(f'<mrow class="{mark}">{walk(s[i + 2:j])}</mrow>')
                 i = j + 2
             elif c in "_^":
                 a, i = group(s, i + 1) if s[i + 1] == "{" else (s[i + 1], i + 2)
@@ -271,93 +304,21 @@ def _note(text):
     return "".join(_math(p).replace(' displaystyle="true"', "") if k % 2 else _esc(p) for k, p in enumerate(parts))
 
 
+# The template every optimizer fills, and the words the page uses, shown once above the tree
+TEMPLATE = "w <- w - η frac{D}{S}"
+GLOSSARY = [("w", "weight", "one number of the network; training changes them"),
+            ("L", "loss", "how wrong the network is, lower is better: the height of the hill"),
+            ("g", "slope (gradient)", "for every weight, which way the loss rises fastest"),
+            ("η", "step size (learning rate)", "how far one step goes"),
+            ("B", "batch", "the few examples one slope is measured on"),
+            ("m", "speed", "a running average of past slopes"),
+            ("s", "size memory", "a running record of each weight's squared slopes"),
+            ("D", "direction", "which way to step"),
+            ("S", "scale", "what each weight's step is divided by")]
+
 for _n in NODES:
-    _problem, _fix, _rule = WHY[_n["key"]]
-    _n.update(problem=_problem, fix=_fix,
-              rule=[{"eq": _math(r[0]), "code": r[1], "why": _note(r[2]), "was": len(r) > 3} for r in _rule])
-
-
-def _plane(deltas, turns=300):
-    """The two directions in which a set of weight changes is largest (uncentred PCA, by power iteration)."""
-    import math
-    import random
-
-    dim, rng, found = len(deltas[0]), random.Random(0), []
-    for _ in range(2):
-        v = [rng.gauss(0, 1) for _ in range(dim)]
-        for _ in range(turns):
-            for d in found:  # stay at right angles to the first direction
-                dot = sum(a * b for a, b in zip(v, d))
-                v = [a - dot * b for a, b in zip(v, d)]
-            scores = [sum(a * b for a, b in zip(row, v)) for row in deltas]
-            v = [sum(s * row[j] for s, row in zip(scores, deltas)) for j in range(dim)]
-            size = math.sqrt(sum(a * a for a in v)) or 1.0
-            v = [a / size for a in v]
-        found.append(v)
-    total = sum(a * a for row in deltas for a in row) or 1.0
-    held = sum(sum(a * b for a, b in zip(row, d)) ** 2 for row in deltas for d in found)
-    return found, held / total
-
-
-def hill(problem, runs, cells=37):
-    """The real loss of the network on the flat slice through the first weights that holds most of both trainings.
-
-    Returns the height map (0 lowest, 999 highest, of log10(loss + 0.001)), each frame's place on the slice and the height of
-    its true loss, and the share of the movement the slice holds. The true loss can sit above or below the sheet, because
-    the weights also move in directions the slice leaves out."""
-    import math
-
-    start = runs[0]["frames"][0]["x"]
-    deltas = [[a - b for a, b in zip(f["x"], start)] for r in runs for f in r["frames"]]
-    (d1, d2), share = _plane(deltas)
-    places = [[(sum(a * b for a, b in zip(f["x"], d1)) - sum(a * b for a, b in zip(start, d1)),
-                sum(a * b for a, b in zip(f["x"], d2)) - sum(a * b for a, b in zip(start, d2))) for f in r["frames"]] for r in runs]
-    xs, ys = [p[0] for r in places for p in r], [p[1] for r in places for p in r]
-    edge = lambda v: (min(v) - 0.2 * (max(v) - min(v) or 1), max(v) + 0.2 * (max(v) - min(v) or 1))
-    (x0, x1), (y0, y1) = edge(xs), edge(ys)
-    log = lambda v: math.log10(min(v, 1e6) + 1e-3)
-    raw = [[log(problem.cost([w + (x0 + (x1 - x0) * i / (cells - 1)) * a + (y0 + (y1 - y0) * j / (cells - 1)) * b
-                                for w, a, b in zip(start, d1, d2)])) for i in range(cells)] for j in range(cells)]
-    path = [log(f["c"]) for r in runs for f in r["frames"]]
-    low, high = min(min(map(min, raw)), min(path)), max(path) + 0.3
-    norm = lambda v: round(999 * (min(v, high) - low) / (high - low))
-    def sheet(px, py):  # the sheet's height under a point of the slice, for the check below
-        u, v = (px - x0) / (x1 - x0) * (cells - 1), (py - y0) / (y1 - y0) * (cells - 1)
-        i, j = min(cells - 2, int(u)), min(cells - 2, int(v))
-        s, t = u - i, v - j
-        return (raw[j][i] * (1 - s) + raw[j][i + 1] * s) * (1 - t) + (raw[j + 1][i] * (1 - s) + raw[j + 1][i + 1] * s) * t
-    gap = [abs(norm(log(f["c"])) - norm(sheet(*p))) for r, pl in zip(runs, places) for f, p in zip(r["frames"], pl)]
-    return {"cells": cells, "grid": [norm(v) for row in raw for v in row], "share": round(share, 3), "gap": round(sum(gap) / len(gap)), "weights": len(start),
-            "paths": [[[round((p[0] - x0) / (x1 - x0), 4), round((p[1] - y0) / (y1 - y0), 4), norm(log(f["c"]))]
-                       for f, p in zip(r["frames"], pl)] for r, pl in zip(runs, places)]}
-
-
-def _record(job):
-    from zto.lab.api import load, solve
-
-    key, stage, seed, frames = job
-    m = next(x for x in NODES if x["key"] == key)
-    run = solve(load(stage), m["lab"], seed=seed, **m.get("settings", {}))
-    shown = [f for f in run["frames"] if "h" in f]
-    pick = sorted({round(i * (len(shown) - 1) / (frames - 1)) for i in range(frames)})
-    return f"{key}@{stage}", {"score": run["score"], "solvedAt": run["solvedAt"], "frames": [shown[i] for i in pick]}
-
-
-def _land(job):
-    from zto.lab.api import load
-
-    node, runs = job
-    return node, hill(load(next(n for n in NODES if n["key"] == node)["stage"]), runs)
-
-
-def recordings(seed=0, frames=70, workers=2):
-    """Everything the Optimizers tab plays: one training per optimizer and problem, and one hill per pair."""
-    from multiprocessing import Pool
-
-    jobs = sorted({(k, n["stage"], seed, frames) for n in NODES for k in (n["key"], n["versus"])})
-    with Pool(workers) as pool:
-        runs = dict(pool.map(_record, jobs))
-        lands = dict(pool.map(_land, [(n["key"], [runs[f"{n['versus']}@{n['stage']}"], runs[f"{n['key']}@{n['stage']}"]]) for n in NODES]))
-    slim = {k: {"score": r["score"], "solvedAt": r["solvedAt"], "frames": [{"e": f["e"], "c": f["c"], "ok": f.get("ok")} for f in r["frames"]]}
-            for k, r in runs.items()}
-    return {"seed": seed, "runs": slim, "hills": lands}
+    _w = WHY[_n["key"]]
+    _n.update(problem=_w["problem"], fix=_w["fix"], price=_w["price"], note=_w.get("note"), picture=_w["picture"],
+              table=dict(zip(("slope", "D", "S", "memory"), _w["table"])), change=_w["change"],
+              rule=[{"eq": _math(r[0], "old" if len(r) > 3 else "new"), "code": r[1], "why": _note(r[2]), "was": len(r) > 3} for r in _w["rule"]])
+    _n["table"]["D"], _n["table"]["S"] = _math(_n["table"]["D"]), _math(_n["table"]["S"])

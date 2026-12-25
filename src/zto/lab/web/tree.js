@@ -9,18 +9,38 @@ const Tree = (() => {
   const runs = v => Math.round(v * 20);
   const LANES = { "one rate for all": "One step size for all weights", "a rate per weight": "A step size for every weight", "whole matrices": "Whole layers at once" };
 
-  /* ---- one sentence of evidence, for the pair and problem shown ---- */
+  /* ---- what our own runs say about the pair: bars, fewer words ---- */
   function evidence(n) {
     const v = by(n.versus), at = n.stage, a = bench?.network?.[v.lab]?.[at], b = bench?.network?.[n.lab]?.[at];
-    const say = (who1, x, who2, y, of) => `Over ${of} runs on this problem, ${who1} learned it in ${x} and ${who2} in ${y}.`;
-    let text;
+    const pair = [v, n], out = { pair, problem: at, title: "", rows: [], text: "" };
     if (a && b && !v.settings && !n.settings) {
-      if (Math.abs(b[0] - a[0]) >= .15) text = say(v.title, runs(a[0]), n.title, runs(b[0]), 20);
-      else if (a[0] >= .9 && b[0] >= .9 && Math.abs(Math.log(a[1] / b[1])) > Math.log(1.3)) { const [f, fx, s2, sx] = a[1] > b[1] ? [n, b, v, a] : [v, a, n, b]; text = `Over 20 runs both learned it; ${f.title} needed ${num(fx[1])} examples, ${s2.title} ${num(sx[1])}.`; }
-      else text = `Over 20 runs on this problem the two did about equally well.`;
-    } else if (bench?.trial?.[v.key]?.[at] && bench?.trial?.[n.key]?.[at]) text = say(v.title, bench.trial[v.key][at][0], n.title, bench.trial[n.key][at][0], 5);
-    else { const r = film?.runs; text = r ? `In this run ${v.title} ends at ${r[`${v.key}@${at}`].score.toLowerCase()} and ${n.title} at ${r[`${n.key}@${at}`].score.toLowerCase()}.` : ""; }
-    return { pair: [v, n], problem: at, text: text ? [`${text} Learned: loss below 0.1.`] : [] };
+      if (Math.abs(b[0] - a[0]) >= .15 || !(a[0] >= .9 && b[0] >= .9 && Math.abs(Math.log(a[1] / b[1])) > Math.log(1.3))) {
+        out.title = "Runs out of 20 that learned it (loss below 0.1)";
+        out.rows = [[v, runs(a[0]), 20], [n, runs(b[0]), 20]].map(([who, x, of]) => ({ who, frac: x / of, label: `${x}/${of}` }));
+      } else {
+        out.title = "Examples needed to learn it, over 20 runs (shorter is better)";
+        const top = Math.max(a[1], b[1]); out.rows = [[v, a[1]], [n, b[1]]].map(([who, x]) => ({ who, frac: x / top, label: num(x) }));
+      }
+    } else if (bench?.trial?.[v.key]?.[at] && bench?.trial?.[n.key]?.[at]) {
+      out.title = "Runs out of 5 that learned it (loss below 0.1)";
+      out.rows = [v, n].map(who => ({ who, frac: bench.trial[who.key][at][0] / 5, label: `${bench.trial[who.key][at][0]}/5` }));
+    } else if (film?.runs) out.text = `In this run ${v.title} ends at ${film.runs[`${v.key}@${at}`].score.toLowerCase()} and ${n.title} at ${film.runs[`${n.key}@${at}`].score.toLowerCase()}.`;
+    return out;
+  }
+  function bars(ev) {
+    if (!ev.rows.length) return ev.text ? [el("p", { className: "result", textContent: ev.text })] : [];
+    return [el("div", { className: "bars" }, el("p", { className: "small", textContent: ev.title }),
+      ...ev.rows.map((r, i) => el("div", { className: "bar" }, el("span", { textContent: r.who.title }),
+        el("i", {}, el("b", { style: `width:${Math.max(2, 100 * r.frac)}%;background:var(--m${i})` })), el("span", { textContent: r.label }))))];
+  }
+  function watching(n) { // one honest sentence about the animation, from the recorded runs themselves
+    const v = by(n.versus), R = [film?.runs?.[`${v.key}@${n.stage}`], film?.runs?.[`${n.key}@${n.stage}`]];
+    if (!R[0] || !R[1]) return "";
+    const when = r => r.frames.find(f => f.c < .1)?.e, end = r => r.frames.at(-1).c, t = R.map(when), say = c => c >= 100 ? "far too high" : +c.toPrecision(2);
+    if (t[0] && t[1]) return `In this run both get below loss 0.1: ${n.title} after ${num(t[1])} examples, ${v.title} after ${num(t[0])}.`;
+    if (t[1]) return `In this run ${n.title} gets below loss 0.1 after ${num(t[1])} examples; ${v.title} does not (it ends at ${say(end(R[0]))}).`;
+    if (t[0]) return `In this run ${v.title} gets below loss 0.1 after ${num(t[0])} examples; ${n.title} does not (it ends at ${say(end(R[1]))}).`;
+    return `In this run neither gets below loss 0.1: ${n.title} ends at ${say(end(R[1]))}, ${v.title} at ${say(end(R[0]))}.`;
   }
 
   /* ---- the two trainings, rolling down the real loss of the network ---- */
@@ -104,7 +124,18 @@ const Tree = (() => {
       const b = el("button", { className: "tnode", onclick: () => pick(n.key, true) }, el("b", { textContent: n.title }), el("span", { textContent: `${n.year} · ${n.short}` }));
       b.dataset.key = n.key; box.append(b);
     }
-    $("treeintro").textContent = "Click an optimizer to watch it train, next to the one it improved on. Each fixed a problem of an older one.";
+    const L = catalog.lineage, intro = $("treeintro");
+    intro.replaceChildren(
+      el("p", { className: "lead", textContent: "Every optimizer answers three questions. Each one below changed one answer, to fix a problem of an older one." }),
+      el("ol", { className: "three" },
+        el("li", {}, el("b", { textContent: "Which slope? " }), "All examples, or a small random batch."),
+        el("li", {}, el("b", { textContent: "Which way? " }), "The slope now, a remembered speed, or a look ahead: the direction ", math(L.glossary.find(x => x[1] === "direction")[0]), "."),
+        el("li", {}, el("b", { textContent: "How far, for each weight? " }), "The same for all, scaled by the weight's own history, or equal for every direction of a layer: the scale ", math(L.glossary.find(x => x[1] === "scale")[0]), ".")),
+      el("div", { className: "templ" }, el("span", { className: "small", textContent: "Then they all take the same step:" }), math(L.template)),
+      el("details", { className: "words" }, el("summary", { textContent: "The words used here" }),
+        el("dl", {}, ...L.glossary.flatMap(([sym, word, meaning]) => [el("dt", {}, math(sym), ` ${word}`), el("dd", { textContent: meaning })]))),
+      el("p", { className: "small", textContent: "Click an optimizer to watch it train next to the one it improved on." }));
+    $("viewtree").onclick = () => view(false); $("viewtable").onclick = () => view(true);
     built = true;
   }
   function layout() {
@@ -167,54 +198,124 @@ const Tree = (() => {
   /* ---- the card for one optimizer ---- */
   const section = (title, ...kids) => el("section", {}, el("h4", { textContent: title }), ...kids);
   const dot = i => el("i", { className: "dot", style: `background:var(--m${i})` });
+  /* ---- the rule: equations beside the code, the change marked in both, symbols linked ---- */
+  const SYM = { g: "g", gi: "g", m: "m", mi: "m", M: "m", s: "s", si: "s", d: "d", di: "d", D: "d", S: "S", Si: "S", w: "w", wi: "w", W: "w", G: "g" };
+  const tokens = t => t.match(/\n|[ \t]+|\w+|[^\w\s]/g) || [];
+  function lcsMarks(a, b) { // which tokens of a and of b are not shared (whitespace never counts as a change)
+    const n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Int16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const ka = new Array(n).fill(true), kb = new Array(m).fill(true); let i = 0, j = 0;
+    while (i < n && j < m) { if (a[i] === b[j]) { ka[i++] = kb[j++] = false; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+    const words = x => x.filter(t => t.trim()).length, shared = L[0][0] - a.filter((t, k) => !t.trim() && !ka[k]).length;
+    if (shared < .5 * Math.max(words(a), words(b))) { ka.fill(true); kb.fill(true); } // two different statements: mark them whole
+    a.forEach((t, k) => { if (!t.trim()) ka[k] = false; }); b.forEach((t, k) => { if (!t.trim()) kb[k] = false; });
+    return [ka, kb];
+  }
+  function code(text, marks, kind) { // a code cell: one span per line (long lines wrap with a hanging indent), tokens tagged
+    let toks = tokens(text || "—");
+    if ((text || "").includes("⟦")) { // the change marked by hand, between ⟦ and ⟧
+      toks = []; marks = [];
+      text.split(/(⟦[^⟧]*⟧)/).forEach(part => { const on = part.startsWith("⟦"); for (const t of tokens(on ? part.slice(1, -1) : part)) { toks.push(t); marks.push(on && !!t.trim()); } });
+    }
+    const pre = el("pre", { className: "line" }); let line = el("span");
+    toks.forEach((t, k) => {
+      if (t === "\n") { pre.append(line); line = el("span"); return; }
+      const sym = SYM[t], cls = [marks?.[k] ? kind : "", sym ? `sym sym-${sym}` : ""].filter(Boolean).join(" ");
+      if (!cls) { line.append(t); return; }
+      const e = el("span", { className: cls, textContent: t }); if (sym) e.dataset.sym = sym; line.append(e);
+    });
+    pre.append(line); return pre;
+  }
+  function tagMath(box) { box.querySelectorAll("mi").forEach(mi => { const sym = SYM[mi.textContent]; if (sym) { mi.classList.add("sym", `sym-${sym}`); mi.dataset.sym = sym; } }); }
+  function link(box) { // pointing at a symbol lights it up everywhere in this rule, in the equations and in the code
+    const lit = sym => box.querySelectorAll(".sym").forEach(e => e.classList.toggle("lit", e.dataset.sym === sym));
+    box.addEventListener("pointerover", ev => { const t = ev.target.closest?.("[data-sym]"); lit(t ? t.dataset.sym : null); });
+    box.addEventListener("pointerleave", () => lit(null));
+  }
   function rule(n) { return ruleBox(n.rule, n.code ? "Python, as in the editor" : "Python"); }
   function ruleBox(rows, label) { // equations on the left, the Python that does each one on the right, a note under both
     const box = el("div", { className: "rule" });
     box.append(el("span", { className: "head", textContent: "Math" }), el("span", { className: "head", textContent: label }));
-    for (const r of rows) {
-      const was = r.was ? " was" : "", eq = el("div", { className: "eq" + was }), why = el("div", { className: "why" + was });
+    rows.forEach((r, k) => {
+      const prev = rows[k - 1], next = rows[k + 1], was = r.was ? " was" : "";
+      let marks = null, kind = r.was ? "tok-old" : "tok-new";
+      const bare = t => (t || "").replace(/[⟦⟧]/g, "");
+      if ((r.code || "").includes("⟦")) { /* marked by hand */ } else
+      if (r.was && next?.code && r.code) [marks] = lcsMarks(tokens(r.code), tokens(bare(next.code)));
+      else if (prev?.was && prev.code && r.code) [, marks] = lcsMarks(tokens(bare(prev.code)), tokens(r.code));
+      else if (/^<math[^>]*><mrow class="new">/.test(r.eq) && r.eq.endsWith("</mrow></math>") && r.code) marks = tokens(r.code).map(t => !!t.trim());
+      const eq = el("div", { className: "eq" + was }), why = el("div", { className: "why" + was });
       eq.innerHTML = r.eq; why.innerHTML = (r.was ? "Before: " : "") + r.why; // our own HTML, built from lineage.py
-      const code = el("pre", { className: "line" + (r.code ? "" : " none") + was }); // one span per line, so a long line wraps with a hanging indent
-      (r.code || "—").split("\n").forEach(t => code.append(el("span", { textContent: t })));
-      box.append(eq, code, why);
-    }
+      const c = code(r.code, marks, kind); if (r.was) c.classList.add("was"); if (!r.code) c.classList.add("none");
+      box.append(eq, c, why);
+    });
+    tagMath(box); link(box);
     return box;
   }
+
   function pick(key, tapped) {
     picked = key; const n = by(key), ev = evidence(n), box = $("node"), v = by(n.versus); mark(); save();
+    if (!$("treetable").hidden) view(false);
     const link = k => el("button", { className: "chip", textContent: by(k).title, onclick: () => pick(k, true) });
-    const from = n.parents.map(k => by(k).title).join(" and "), cd = n.code && changes(n), code = n.code || by("muon").code;
+    const from = n.parents.map(k => by(k).title).join(" and "), cd = n.code && changes(n), full = n.code || by("muon").code;
     const H = film?.hills?.[key], who = (name, i) => el("span", { className: "who" }, dot(i), el("b", { textContent: name }), el("span", { id: `now${i}` }));
     const hillcv = el("canvas", { id: "hill", ariaLabel: `${v.title} and ${n.title} rolling down the loss of the network` }); hands(hillcv);
-    const fixes = el("dl", { className: "fixes" },
-      ...(n.problem ? [el("dt", {}, `The problem in ${from}`), el("dd", { textContent: n.problem })] : []),
-      el("dt", {}, n.problem ? `What ${n.title} does` : "The idea"), el("dd", { className: "fix", textContent: n.fix }),
-      el("dt", {}, "Picture it"), el("dd", { className: "picture", textContent: n.picture }));
     const out = cd ? cd.d.filter(r => r[0] === "-").length : 0, inn = cd ? cd.d.filter(r => r[0] === "+").length : 0;
+    const swatch = (cls, text) => el("span", { className: `key ${cls}`, textContent: text });
     box.replaceChildren(
       el("header", {},
         el("h3", { textContent: n.title }),
         el("p", { className: "meta", textContent: `${n.year} · ${n.who}` }),
         el("p", { className: "short", textContent: n.short }),
         ...(n.parents.length || kids(n).length ? [el("p", { className: "links" }, ...(n.parents.length ? ["Comes from ", ...n.parents.map(link)] : []), ...(kids(n).length ? [n.parents.length ? " · Led to " : "Led to ", ...kids(n).map(c => link(c.key))] : []))] : [])),
-      section(n.problem ? "What it fixes" : "What it does", fixes),
-      section("The rule", ...(n.parents.length ? [el("p", { className: "small" }, el("mark", { className: "key", textContent: "Marked" }), ` is new compared with ${from}. Faded rows are the old version, for comparison. In the code, wi, gi, mi, si are one weight’s w, g, m, s.`)] : []), rule(n)),
+      section(n.problem ? "What it fixes" : "What it does", el("dl", { className: "fixes pfp" },
+        ...(n.problem ? [el("dt", {}, dot(0), "Problem"), el("dd", { textContent: n.problem })] : []),
+        el("dt", {}, dot(1), "Fix"), el("dd", { className: "fix", textContent: n.fix }),
+        el("dt", {}, "Price"), el("dd", { textContent: n.price + (n.note ? ` ${n.note}` : "") }),
+        el("dt", {}, "Picture it"), el("dd", { className: "picture", textContent: n.picture }))),
+      section("The rule",
+        el("p", { className: "small template" }, "Every optimizer steps ", math(catalog.lineage.template), n.parents.length ? ". Marked in both columns:" : ". This one sets the direction and the scale."),
+        ...(n.parents.length ? [el("p", { className: "small template" }, swatch("old", "before"), " → ", swatch("new", `what ${n.title} does instead`))] : []),
+        rule(n),
+        el("p", { className: "small", textContent: "Point at a symbol to see it in both columns." })),
       section(`Watch them train on “${catalog.presets.network[n.stage]}”`,
         el("div", { id: "reel" },
           el("div", { className: "legend" }, who(v.title, 0), who(n.title, 1)),
           hillcv,
           el("canvas", { id: "reelcurve", ariaLabel: "Loss of both against examples seen" }),
-          el("p", { className: "small" }, el("span", { id: "reelclock" }), H ? `. Height is the network's real loss (log scale), over the slice of its ${H.weights} weights that holds ${Math.round(100 * H.share)}% of their movement. Both start at the ring. ${GL.ready() ? "Drag to turn, click" : "Click"} to pause.` : "")),
-        ...ev.text.map(t => el("p", { className: "result", textContent: t })),
+          el("p", { className: "small" }, el("span", { id: "reelclock" }), H ? `. Height = loss. A flat slice through all ${H.weights} weights, holding ${Math.round(100 * H.share)}% of their movement. ${GL.ready() ? "Drag to turn, click" : "Click"} to pause.` : "")),
+        ...(film ? [el("p", { className: "result", textContent: watching(n) })] : []),
+        ...bars(ev),
         el("div", { className: "acts" }, el("button", { className: "go", textContent: "Open both in the lab", onclick: () => watch(ev) }))),
-      section(cd ? `The code: what changed from ${cd.o.title}` : "The code",
+      el("details", { className: "more" }, el("summary", { textContent: cd ? `The whole code, and every line that differs from ${cd.o.title}` : "The whole code" }),
         ...(cd ? [el("p", { className: "small legend2" }, el("span", { className: "del key" }, `− ${out} line${out === 1 ? "" : "s"} of ${cd.o.title}`), el("span", { className: "add key" }, `+ ${inn} new line${inn === 1 ? "" : "s"}`))] : []),
         ...(n.code ? [codeBlock(cd ? cd.d : n.code.replace(/\n+$/, "").split("\n").map(t => [" ", t]))]
-          : [el("p", { className: "small", textContent: "Not in the editor yet: it needs the layer's singular values. Start from Muon instead and add the gate." })]),
-        el("div", { className: "acts" }, el("button", { textContent: n.code ? "Start your own from this" : "Start your own from Muon", onclick: () => startFrom(code, `Started from ${n.code ? n.title : "Muon"}. Change a line, press Run, then test it on all five problems.`) }))),
-      section("Good to know", el("dl", { className: "facts" }, el("dt", { textContent: "Watch out" }), el("dd", { textContent: n.careful }), el("dt", { textContent: "It remembers" }), el("dd", { textContent: n.remembers }))));
+          : [el("p", { className: "small", textContent: "Not in the editor: it needs the layer's singular values. Start from Muon instead and add the gate." })]),
+        el("div", { className: "acts" }, el("button", { textContent: n.code ? "Start your own from this" : "Start your own from Muon", onclick: () => startFrom(full, `Started from ${n.code ? n.title : "Muon"}. Change a line, press Run, then test it on all five problems.`) }))));
     held = false; play(n);
     if (tapped && $("treemap").classList.contains("list")) box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  }
+  const math = html => { const s = el("span", { className: "mathin" }); s.innerHTML = html; return s; }; // our own MathML, from lineage.py
+
+  /* ---- the same eleven side by side: which slope, which direction, what scale, what it remembers, the one change ---- */
+  function table() {
+    const head = ["Optimizer", "Slope from", "Direction D", "Scale S", "Memory per weight", "The one change in code"];
+    const t = el("table", { className: "compare" }, el("thead", {}, el("tr", {}, ...head.map(h => el("th", { textContent: h })))));
+    const body = el("tbody");
+    for (const n of nodes().slice().sort((a, b) => a.year - b.year)) {
+      const tr = el("tr", { tabIndex: 0, onclick: () => pick(n.key, true), onkeydown: e => { if (e.key === "Enter") pick(n.key, true); } });
+      const cell = html => { const td = el("td"); td.innerHTML = html; return td; };
+      const change = n.change ? el("td", { className: "change" }, el("code", { className: "tok-old", textContent: n.change[0] }), el("span", { textContent: " → " }), el("code", { className: "tok-new", textContent: n.change[1] })) : el("td", { textContent: "the start" });
+      tr.append(el("th", {}, el("b", { textContent: n.title }), el("span", { textContent: ` ${n.year}` })), el("td", { textContent: n.table.slope }), cell(n.table.D), cell(n.table.S), el("td", { textContent: n.table.memory }), change);
+      body.append(tr);
+    }
+    t.append(body);
+    $("treetable").replaceChildren(el("p", { className: "small", textContent: "Read down a column to see one question answered eleven ways. Click a row for its card." }), el("div", { className: "scroll" }, t));
+  }
+  function view(asTable) {
+    $("treetable").hidden = !asTable; document.querySelector(".treebody").hidden = asTable;
+    $("viewtree").ariaPressed = String(!asTable); $("viewtable").ariaPressed = String(asTable);
+    if (asTable) table(); else layout();
   }
 
   function open() {

@@ -20,7 +20,9 @@
 
 <main>
   <section class="tree" id="tree" aria-label="Family tree of optimizers" hidden>
-    <div class="treehead"><h2>Where optimizers come from</h2><p id="treeintro"></p></div>
+    <div class="treehead"><h2>Where optimizers come from</h2><div id="treeintro"></div>
+      <div class="seg treeview" role="group" aria-label="View"><button id="viewtree" aria-pressed="true">Family tree</button><button id="viewtable" aria-pressed="false">Side by side</button></div></div>
+    <div class="treetable" id="treetable" hidden></div>
     <div class="treebody"><div class="map" id="treemap"></div><article class="node" id="node" aria-live="polite"></article></div>
   </section>
   <section class="arena" id="arena" aria-label="Game" hidden>

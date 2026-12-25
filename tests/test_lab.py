@@ -448,14 +448,14 @@ def test_the_family_tree_holds_together():
     for n in NODES:
         assert n["lab"] in methods and n["family"] in FAMILIES
         assert all(p in keys and keys[p]["year"] < n["year"] for p in n["parents"])
-        assert all(n[f] for f in ("short", "fix", "picture", "remembers", "careful", "rule")) and bool(n["problem"]) == bool(n["parents"])
+        assert all(n[f] for f in ("short", "fix", "price", "picture", "rule", "table")) and bool(n["change"]) == bool(n["parents"]) and bool(n["problem"]) == bool(n["parents"])
         for r in n["rule"]:  # the notation is fully turned into HTML, and the marks are balanced
             assert not any(t in r["eq"] + r["why"] for t in ("{", "}", "[[", "]]", "$", "<-"))
             assert r["eq"].startswith("<math") and r["eq"].count("<mrow") == r["eq"].count("</mrow>")
         assert n["parents"] == [] or any('class="new"' in r["eq"] for r in n["rule"])
         for r in n["rule"]:  # the code beside each equation is really in the snippet
             if r["code"] and not r["was"]:
-                assert all(line.strip() in n["code"] for line in r["code"].split("\n") if not line.startswith("#")), (n["key"], r["code"])
+                assert all(line.strip() in n["code"] for line in r["code"].replace("⟦", "").replace("⟧", "").split("\n") if not line.startswith("#")), (n["key"], r["code"])
         assert n["versus"] in keys and n["stage"] in PRESETS["network"]
         if n["code"]:
             assert max(map(len, n["code"].split("\n"))) <= 64
@@ -540,6 +540,7 @@ def test_every_lab_method_has_a_card_with_its_rule():
             if kind == "network" and m["key"] in tree:
                 assert card == {"tree": m["key"]}
                 continue
-            assert card["idea"] and card["strong"] and card["weak"] and card["rule"], (kind, m["key"])
+            assert card["problem"] and card["fix"] and card["price"] and card["rule"], (kind, m["key"])
+            assert m["family"] in c["families"]
             for r in card["rule"]:
                 assert r["eq"].startswith("<math") and r["code"] and not any(t in r["eq"] + r["why"] for t in ("{", "}", "[[", "]]", "$", "<-"))
