@@ -3,6 +3,8 @@ import json
 import math
 import random
 
+import statistics
+
 import pytest
 
 from zto.lab import Flight, Harvest, Landscape, Maze, Run, Tour, compare, load, methods_for, solve
@@ -318,7 +320,7 @@ def test_the_server_only_answers_to_its_own_name():
 
 # ---- training a network ----
 
-OPTIMIZERS = ["sgd", "momentum", "nesterov", "adagrad", "rmsprop", "adam", "nadam", "adamw"]
+OPTIMIZERS = ["sgd", "momentum", "nesterov", "adagrad", "rmsprop", "adam", "nadam", "adamw", "muon", "noise_muon"]
 
 
 @pytest.mark.parametrize("name", ["spiral", "island", "deep"])
@@ -361,6 +363,37 @@ def test_optimizer_rules_match_the_textbook():
     step([1.0])
     m, v = (0.9 * 0.1 + 0.1 * 3) / (1 - 0.81), (0.999 * 0.001 + 0.001 * 9) / (1 - 0.999**2)
     assert step([3.0]) == pytest.approx([-0.1 * m / math.sqrt(v)])
+
+
+def test_the_matrix_pieces_of_muon():
+    from zto.lab.methods.optimizers import _mul, _t, damped_polar, eigh, newton_schulz
+    rng = random.Random(4)
+    for rows, cols in ((8, 8), (8, 2), (3, 7)):
+        m = [[rng.gauss(0, 1) for _ in range(cols)] for _ in range(rows)]
+        short = m if rows <= cols else _t(m)
+        k = len(short)
+        lam, q = eigh(_mul(short, _t(short)))
+        back = [[sum(q[i][a] * lam[a] * q[j][a] for a in range(k)) for j in range(k)] for i in range(k)]
+        assert sum(back, []) == pytest.approx(sum(_mul(short, _t(short)), []), abs=1e-9)
+        polar, _ = damped_polar(m, 0.0)  # no noise: every singular value becomes exactly 1
+        square = _mul(polar, _t(polar)) if rows <= cols else _mul(_t(polar), polar)
+        assert sum(square, []) == pytest.approx([float(i == j) for i in range(k) for j in range(k)], abs=1e-9)
+        quiet, _ = damped_polar(m, 1e4)  # all of it buried in noise: a gradient step, divided by the noise edge
+        assert [1e4 * v for row in quiet for v in row] == pytest.approx(sum(m, []), rel=1e-5)
+        ns = newton_schulz(m)  # Muon's five steps: near 1, not exactly 1
+        sizes = [math.sqrt(max(0.0, v)) for v in eigh(_mul(ns, _t(ns)) if rows <= cols else _mul(_t(ns), ns))[0]]
+        assert all(0.6 < v < 1.25 for v in sizes)
+
+
+def test_the_noise_sample_has_the_noise_of_the_batch():
+    from zto.lab.methods.optimizers import _halves
+    net = load("spiral")
+    x, rng = net.begin(0), random.Random(0)
+    full, _ = net.gradient(x, range(len(net.points)))
+    batches = [rng.sample(range(len(net.points)), 16) for _ in range(300)]
+    spread = [sum((a - b) ** 2 for a, b in zip(net.gradient(x, b)[0], full)) for b in batches]
+    sample = [sum(v * v for v in _halves(net, x, b, None)[2]) for b in batches]
+    assert statistics.mean(sample) == pytest.approx(statistics.mean(spread), rel=0.25)
 
 
 def test_a_rate_per_weight_helps_when_inputs_are_out_of_scale():

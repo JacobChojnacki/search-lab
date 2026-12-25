@@ -54,16 +54,23 @@ height, and let the drones find a way.
 [![Four optimizers train the same small network. The sheet twists itself around a spiral, first with RMSprop and Adam, last with plain SGD](Images/network.gif)](https://jacobchojnacki.github.io/search-lab/#network)
 
 The same network, the same first weights, the same examples in the same order. Only the rule that turns a gradient into a
-step is different: SGD, momentum, Nesterov, Adagrad, RMSprop, Adam, NAdam or AdamW. The sheet is what the network answers,
-the bars show how far the weights of each layer move per step. Backpropagation and all eight rules are plain Python, in
+step is different: SGD, momentum, Nesterov, Adagrad, RMSprop, Adam, NAdam, AdamW or Muon. The sheet is what the network answers,
+the bars show how far the weights of each layer move per step. Backpropagation and all the rules are plain Python, Muon's matrix steps included, in
 [`network.py`](src/zto/lab/network.py) and [`optimizers.py`](src/zto/lab/methods/optimizers.py).
 
 * **Inputs out of scale:** one input is fifty times smaller. SGD never learns it in 20 runs, RMSprop always does.
 * **A slope that fades:** four sigmoid layers. With SGD the first layer hardly moves, with Adam every layer does. And still
   momentum gets there in 13 of 20 runs and Adam in 9: equal strides are not everything.
+* **Muon:** the only one that learns in all 20 runs on all five problems, with one rate for all of them.
 * **Adam at four rates:** ten times too high, and the network learns nothing. The same goes for the other seven, almost without exception.
 
 Draw your own points, change the layers, or write an optimizer yourself: SGD is three lines in the editor.
+
+One rule is our own experiment, **noise-gated Muon**. Muon gives every direction of a layer's momentum the same length,
+noise included; the gate measures the noise from the two halves of each batch and shrinks the directions buried in it to
+an SGD step. It did not beat Muon here: on points that can be separated, the noise fades together with the gradient. Where
+the classes overlap and the rate is three times too high, it ended at a loss of 0.26 instead of Muon's 0.31, but Muon at the
+right rate reached 0.13.
 
 ## Then beat them with your own
 
@@ -130,7 +137,7 @@ One run of a random method proves nothing, so `examples/benchmark.py` repeats ev
 |---|---|---|
 | **Flight** | Search finds the way, the gradient shapes it | Tree, then gradient: 99 to 100 % of the best known quality in all three cities. Gradient descent alone: 0 %, 71 %, 0 % |
 | **Surface** | On bumps the slope lies | Gradient descent, momentum and Adam reach the lowest point in 0 % of runs. BFGS started again and again: 75 to 100 %. Genetic algorithm: 80 to 100 % |
-| **Network** | The rate matters more than the optimizer | On the spiral all eight reach a loss of 0.1 in 85 to 100 % of runs, SGD after 6000 examples, NAdam after 1600. With ten times the rate: 0 to 10 % |
+| **Network** | The rate matters more than the optimizer | On the spiral all ten reach a loss of 0.1 in 85 to 100 % of runs, SGD after 6000 examples, NAdam after 1600. With ten times the rate: 0 to 10 % |
 | **Dimensions** | Gradients win when there are many | Evaluations to the bottom of a narrow bowl, CMA-ES against momentum: 122 to 626 in 2 dimensions, 3432 to 1966 in 64 |
 | **Maze** | Knowing the map beats learning it | A\* examines 110 to 225 cells. Q-learning finds the same path with its whole budget of 40 000 |
 | **Harvest** | Greed is expensive | Greedy rule: 67 to 81 % of the best known harvest. Ants: 98 to 100 % |

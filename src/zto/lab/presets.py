@@ -80,6 +80,9 @@ PRESETS = {
         "spiral": ("Spiral", spiral),
         "moons": ("Two moons", lambda: moons(hidden=(8,))),
         "island": ("Island", lambda: island(hidden=(6,))),
+        "noisy": ("Overlapping moons", lambda: moons(
+            noise=0.22, hidden=(8, 8), title="Overlapping moons",
+            hint="The two kinds overlap, so the loss never reaches zero and the gradient never stops shaking.")),
         "squeezed": ("Inputs out of scale", lambda: moons(
             hidden=(8,), scale=(2, 0.04), title="Inputs out of scale",
             hint="Two moons again, but the network gets one coordinate fifty times smaller, like metres next to kilometres.")),
@@ -117,7 +120,7 @@ PRESETS = {
 STARTERS = {
     "flight": ["gradient", "cma_es", "astar", "tree_polish"],
     "landscape": ["gradient", "momentum", "annealing", "cma_es"],
-    "network": ["sgd", "momentum", "rmsprop", "adam"],
+    "network": ["sgd", "momentum", "adamw", "muon"],
     "maze": ["gradient", "potential", "astar", "q_learning"],
     "tsp": ["elastic_net", "two_opt", "annealing", "ants"],
     "harvest": ["greedy_value", "policy_gradient", "annealing", "ants"],
