@@ -469,10 +469,12 @@ def test_the_recorded_trainings_match_the_tree():
     from zto.lab.player import WEB
     film = json.loads((WEB / "tree.json").read_text(encoding="utf-8"))
     for n in NODES:
-        assert n["stage"] in film["problems"]
-        for k in (n["key"], n["versus"]):
-            run = film["runs"][f"{k}@{n['stage']}"]
-            assert len(run["frames"]) >= 20 and all(len(f["x"]) == load(n["stage"]).dim for f in run["frames"])
+        hill, runs = film["hills"][n["key"]], [film["runs"][f"{k}@{n['stage']}"] for k in (n["versus"], n["key"])]
+        assert len(hill["grid"]) == hill["cells"] ** 2 and all(0 <= v <= 999 for v in hill["grid"])
+        assert hill["share"] >= 0.8 and hill["weights"] == load(n["stage"]).dim
+        for path, run in zip(hill["paths"], runs):
+            assert len(run["frames"]) >= 20 and len(path) == len(run["frames"])
+            assert all(0 <= x <= 1 and 0 <= y <= 1 for x, y, _ in path)
 
 
 def test_simplified_muon_learns_and_layers_round_trip():

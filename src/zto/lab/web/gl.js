@@ -196,5 +196,5 @@ const GL = (() => {
     const hit = ray.intersectObject(stage.pick)[0]; if (!hit) return null; const x = hit.point.x / stage.size[0] + .5, z = hit.point.z / stage.size[1] + .5;
     return [Math.min(.9999, Math.max(0, x)), Math.min(.9999, Math.max(0, z))];
   }
-  return { ready, draw, pick, view, kit: { W, paint, matt, tube, light, drop, shoot, hit }, flying: () => casts.some(c => c?.group.userData.drone) };
+  return { ready, draw, pick, view, kit: { W, paint, matt, tube, light, drop, shoot, hit, terrain }, flying: () => casts.some(c => c?.group.userData.drone) };
 })();

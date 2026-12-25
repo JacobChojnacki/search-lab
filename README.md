@@ -4,7 +4,8 @@
 
 ### [Open the live demo](https://jacobchojnacki.github.io/search-lab/)
 
-Nothing to install: the Python solvers run right in your browser.
+Nothing to install: the Python solvers run right in your browser. The page has three parts: **Play** (a game against the
+methods), **Optimizers** (where the training optimizers come from) and **Lab** (pick a terrain and race any methods on it).
 
 [![A drone has to cross a walled city. Gradient descent and CMA-ES get stuck in the wall, A* and a random tree find the window](Images/flight.gif)](https://jacobchojnacki.github.io/search-lab/#flight)
 
@@ -76,7 +77,9 @@ right rate reached 0.13.
 
 The **Optimizers** tab is a family tree, from gradient descent (1847) to Muon (2024). Each one says, in plain words, which
 problem of its parent it fixed, gives a picture to remember it by, and shows what our own runs say about the pair, including
-where the newer one does worse. Its rule is there as a few lines of code, with the lines that are new compared with its
+where the newer one does worse. Click one and both train side by side as two balls rolling down a 3D hill. The hill is not a
+made-up surface: it is the real loss of that network, measured over the flat slice of its weights in which the two trainings
+moved most (that slice holds 85 to 99% of their movement, and the caption says how much). Its rule is there as a few lines of code, with the lines that are new compared with its
 parent marked. That code runs in the editor and gives exactly the same training as the built-in optimizer (Muon's is a
 simplified version), so any of them is a starting point for your own.
 

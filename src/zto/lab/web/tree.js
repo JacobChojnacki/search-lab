@@ -23,41 +23,66 @@ const Tree = (() => {
     return { pair: [v, n], problem: at, text: text ? [`${text} Learned: loss below 0.1.`] : [] };
   }
 
-  /* ---- the two trainings, played side by side ---- */
-  let film = null, loading = null, show = null, clock = 0, last = 0, held = false, drawn = "";
-  const SPAN = 7, REST = 1.6; // seconds of training, then a pause on the result
+  /* ---- the two trainings, rolling down the real loss of the network ---- */
+  let film = null, loading = null, show = null, clock = 0, last = 0, held = false, drawn = "", turned = false;
+  const SPAN = 8, REST = 2; // seconds of training, then a pause on the result
+  const V = { az: -.5, tilt: .9, zoom: 1, sway: 0 };
   async function reel() { if (film || loading) return loading; loading = fetch("tree.json").then(r => r.json()).then(d => film = d).catch(() => null); return loading; }
   function play(n) {
-    show = null; drawn = ""; clock = 0;
-    if (!film) { reel().then(() => { if (picked === n.key && T.on) { play(n); pick(n.key); } }); return; }
-    const P = film.problems[n.stage], a = film.runs[`${n.versus}@${n.stage}`], b = film.runs[`${n.key}@${n.stage}`];
-    if (!P || !a || !b) return;
-    const top = Math.max(...[a, b].map(r => r.frames.at(-1).e));
-    show = { P, runs: [a, b], top, names: [by(n.versus).title, n.title] };
+    if (show?.S) GL.kit.drop(show.S.scene);
+    show = null; drawn = ""; clock = 0; turned = false; Object.assign(V, { az: -.5, tilt: .9, sway: 0 });
+    if (!film) { reel().then(() => { if (picked === n.key && T.on) pick(n.key); }); return; }
+    const H = film.hills[n.key], a = film.runs[`${n.versus}@${n.stage}`], b = film.runs[`${n.key}@${n.stage}`];
+    if (!H || !a || !b) return;
+    const P = { cells: H.cells, grid: H.grid, bounds: [0, 1], optima: [] }, S = GL.ready() ? GL.kit.terrain(P) : null;
+    if (S) Object.assign(S, { kind: "tree", top: 2.7, view: V, cast: new THREE.Group() }), S.scene.add(S.cast);
+    show = { P, H, S, runs: [a, b], top: Math.max(a.frames.at(-1).e, b.frames.at(-1).e) };
   }
   const reached = u => Math.exp(u * Math.log(show.top / 50)) * 50; // examples seen at playback point u: slow at first, as in the lab
   const at = (R, e) => { let k = 0; while (k + 1 < R.frames.length && R.frames[k + 1].e <= e) k++; return k; };
-  function tick(now) {
-    const dt = Math.min(.1, (now - last) / 1000); last = now; if (!show || document.hidden) return;
-    if (!held) clock = calm ? SPAN : (clock + dt) % (SPAN + REST);
-    const e = reached(Math.min(1, clock / SPAN)), ks = show.runs.map(R => at(R, e)), key = ks.join() + (held ? "h" : "") + C.dark;
-    if (key === drawn) return; drawn = key;
-    document.querySelectorAll("#reel canvas.sheet").forEach((cv, i) => {
-      const [g, w, h] = fit(cv, 1), R = show.runs[i], f = R.frames[ks[i]];
-      drawNetwork(g, w, h, show.P, R, ks[i], C.m[i]);
-      cv.parentElement.querySelector(".now").textContent = `${f.c >= 100 ? "loss far too high" : `loss ${+f.c.toPrecision(2)}`}${f.ok != null ? `, ${Math.round(100 * f.ok)}% right` : ""}`;
+  function cast(ks) { // both paths up to now, draped over the sheet, a ball at the head of each, a ring at the start
+    const { S, H } = show, T3 = THREE, kit = GL.kit, G = S.cast; kit.drop(G); G.clear();
+    const see = colour => ({ depthTest: false, transparent: true, opacity: .4 });
+    H.paths.forEach((path, i) => {
+      const c = C.m[i], pts = [], upto = path.slice(0, ks[i] + 1);
+      upto.forEach((p, j) => { const q = upto[j - 1]; if (q) { const n = Math.min(20, Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]) * 60)); for (let s = 1; s < n; s++) pts.push(S.at([q[0] + (p[0] - q[0]) * s / n, q[1] + (p[1] - q[1]) * s / n], .06)); } pts.push(S.at(p, .06)); });
+      const t = kit.tube(pts, .05, kit.paint(c)); G.add(t); if (t.isMesh) { const g = kit.tube(pts, .05, kit.paint(c, see(c))); g.renderOrder = 5; G.add(g); }
+      const head = upto.at(-1), ball = new T3.Mesh(new T3.SphereGeometry(.24, 20, 14), kit.matt(c, { emissive: new T3.Color(c), emissiveIntensity: .4 }));
+      ball.position.copy(S.at(head, .22)); G.add(ball); const ghost = ball.clone(); ghost.material = kit.paint(c, see(c)); ghost.renderOrder = 6; G.add(ghost);
     });
-    curve(e, ks);
-    $("reelclock").textContent = `${num(e)} examples seen`;
+    const ring = new T3.Mesh(new T3.TorusGeometry(.32, .045, 10, 40).rotateX(Math.PI / 2), kit.paint(C.ink)); ring.position.copy(S.at(H.paths[0][0], .04)); G.add(ring);
+  }
+  function flat(g, w, h, ks) { // without WebGL: the same hill from above
+    const { P, H } = show; g.drawImage(relief(P), 0, 0, w, h); const xy = p => [p[0] * w, (1 - p[1]) * h];
+    H.paths.forEach((path, i) => { const pts = path.slice(0, ks[i] + 1).map(xy); line(g, pts, alpha(C.bg, .8), 5); line(g, pts, C.m[i], 2.5); dot(g, ...pts.at(-1), 6, C.m[i], C.bg); });
+    g.beginPath(); g.arc(...xy(H.paths[0][0]), 8, 0, 7); g.strokeStyle = C.ink; g.lineWidth = 2.5; g.stroke();
+  }
+  function tick(now) {
+    const dt = Math.min(.1, (now - last) / 1000); last = now; if (!show || document.hidden || !$("hill")) return;
+    if (!held) clock = calm ? SPAN : (clock + dt) % (SPAN + REST);
+    if (!turned && !calm) V.sway = .35 * Math.sin(now / 4200);
+    const e = reached(Math.min(1, clock / SPAN)), ks = show.runs.map(R => at(R, e)), key = ks.join() + C.dark;
+    const cv = $("hill"), [g, w, h] = fit(cv, innerWidth < 640 ? .85 : .72, !!show.S);
+    if (show.S) { if (key !== drawn) cast(ks); GL.kit.shoot(g, w, h, show.S); } else flat(g, w, h, ks);
+    if (key === drawn) return; drawn = key;
+    show.runs.forEach((R, i) => { const f = R.frames[ks[i]]; $(`now${i}`).textContent = `loss ${f.c >= 100 ? "far too high" : f.c < 1e-4 ? "below 0.0001" : +f.c.toPrecision(2)}${f.ok != null ? `, ${Math.round(100 * f.ok)}% right` : ""}`; });
+    curve(e, ks); $("reelclock").textContent = `${num(e)} examples seen`;
   }
   function curve(e, ks) { // loss of both against examples seen, both axes logarithmic
-    const cv = $("reelcurve"), [g, w, h] = fit(cv, .3), lo = 1e-4, hi = 1, x0 = 50, pad = 4;
+    const cv = $("reelcurve"), [g, w, h] = fit(cv, .26), lo = 1e-4, hi = 1, x0 = 50, pad = 4;
     const X = v => pad + Math.log(Math.max(x0, v) / x0) / Math.log(show.top / x0) * (w - 2 * pad), Y = v => pad + Math.log(hi / Math.min(hi, Math.max(lo, v))) / Math.log(hi / lo) * (h - 2 * pad);
     g.fillStyle = C.plane; g.fillRect(0, 0, w, h); g.strokeStyle = C.rule; g.lineWidth = 1;
     for (const v of [1e-1, 1e-2, 1e-3]) { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(w, Y(v)); g.stroke(); }
     g.fillStyle = C.soft; g.font = '12px "Hanken Grotesk",sans-serif'; g.fillText("loss 0.1", 6, Y(.1) - 4);
     show.runs.forEach((R, i) => line(g, R.frames.slice(0, ks[i] + 1).map(f => [X(f.e), Y(f.c)]), C.m[i], 2.5));
     line(g, [[X(e), 0], [X(e), h]], C.ink, 1);
+  }
+  function hands(cv) { // drag turns the hill, a click without dragging pauses
+    let from = null;
+    cv.addEventListener("pointerdown", ev => { from = { x: ev.clientX, y: ev.clientY, az: V.az + V.sway, tilt: V.tilt, moved: false }; cv.setPointerCapture(ev.pointerId); });
+    cv.addEventListener("pointermove", ev => { if (!from) return; const dx = ev.clientX - from.x, dy = ev.clientY - from.y; if (!from.moved && Math.hypot(dx, dy) < 6) return; from.moved = turned = true; V.sway = 0; V.az = from.az - dx * .008; V.tilt = Math.max(.15, Math.min(1.35, from.tilt - dy * .006)); });
+    cv.addEventListener("pointerup", () => { if (from && !from.moved) { held = !held; drawn = ""; } from = null; });
+    cv.addEventListener("pointercancel", () => from = null);
   }
 
   /* ---- buttons that lead into the lab ---- */
@@ -115,15 +140,17 @@ const Tree = (() => {
     const link = k => el("button", { className: "chip", textContent: by(k).title, onclick: () => pick(k, true) });
     const older = new Set(n.parents.flatMap(k => [...lines(by(k).code)])), code = n.code || by("muon").code;
     const pre = el("pre"); (n.code || "").replace(/\n+$/, "").split("\n").forEach(l => pre.append(el("span", { className: older.size && l.trim() && !older.has(l.trim()) ? "new" : "", textContent: l || " " })));
-    const screen = (who, i) => el("figure", { className: "screen" }, el("figcaption", {}, el("i", { style: `background:var(--m${i})` }), who), el("canvas", { className: "sheet", ariaLabel: `${who} training` }), el("p", { className: "now" }));
+    const H = film?.hills?.[key], who = (name, i) => el("span", { className: "who" }, el("i", { style: `background:var(--m${i})` }), el("b", { textContent: name }), el("span", { id: `now${i}` }));
+    const hillcv = el("canvas", { id: "hill", ariaLabel: `${v.title} and ${n.title} rolling down the loss of the network` }); hands(hillcv);
     box.replaceChildren(
       el("h3", { textContent: n.title }),
       el("p", { className: "meta", textContent: `${n.year} · ${n.who}` }),
       el("p", { className: "short", textContent: n.short }),
-      el("div", { id: "reel", title: "Click to pause", onclick: () => { held = !held; drawn = ""; } },
-        el("div", { className: "pair" }, screen(v.title, 0), screen(n.title, 1)),
+      el("div", { id: "reel" },
+        el("div", { className: "legend" }, who(v.title, 0), who(n.title, 1)),
+        hillcv,
         el("canvas", { id: "reelcurve", ariaLabel: "Loss of both against examples seen" }),
-        el("p", { className: "small" }, el("span", { id: "reelclock" }), ` · on “${catalog.presets.network[n.stage]}”. Pale: the network says light. Dark: it says dark. The line is where it cannot decide. Click to pause.`)),
+        el("p", { className: "small" }, el("span", { id: "reelclock" }), H ? ` on “${catalog.presets.network[n.stage]}”. The hill is the real loss of this network (height, on a log scale) over the flat slice of its ${H.weights} weights in which both moved most; the slice holds ${Math.round(100 * H.share)}% of their movement. Both start at the ring. ${GL.ready() ? "Drag to turn, click" : "Click"} to pause.` : "")),
       el("p", { className: "picture", textContent: n.picture }),
       ...ev.text.map(t => el("p", { className: "small", textContent: t })),
       el("div", { className: "acts" },

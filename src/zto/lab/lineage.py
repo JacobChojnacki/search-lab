@@ -112,22 +112,87 @@ NODES = [
 FAMILIES = ["one rate for all", "a rate per weight", "whole matrices"]
 
 
-def recordings(seed=0, frames=70):
-    """One recorded training per optimizer and problem that the page shows, thinned to `frames` frames."""
+def _plane(deltas, turns=300):
+    """The two directions in which a set of weight changes is largest (uncentred PCA, by power iteration)."""
+    import math
+    import random
+
+    dim, rng, found = len(deltas[0]), random.Random(0), []
+    for _ in range(2):
+        v = [rng.gauss(0, 1) for _ in range(dim)]
+        for _ in range(turns):
+            for d in found:  # stay at right angles to the first direction
+                dot = sum(a * b for a, b in zip(v, d))
+                v = [a - dot * b for a, b in zip(v, d)]
+            scores = [sum(a * b for a, b in zip(row, v)) for row in deltas]
+            v = [sum(s * row[j] for s, row in zip(scores, deltas)) for j in range(dim)]
+            size = math.sqrt(sum(a * a for a in v)) or 1.0
+            v = [a / size for a in v]
+        found.append(v)
+    total = sum(a * a for row in deltas for a in row) or 1.0
+    held = sum(sum(a * b for a, b in zip(row, d)) ** 2 for row in deltas for d in found)
+    return found, held / total
+
+
+def hill(problem, runs, cells=37):
+    """The real loss of the network on the flat slice through the first weights that holds most of both trainings.
+
+    Returns the height map (0 lowest, 999 highest, of log10(loss + 0.001)), each frame's place on the slice and the height of
+    its true loss, and the share of the movement the slice holds. The true loss can sit above or below the sheet, because
+    the weights also move in directions the slice leaves out."""
+    import math
+
+    start = runs[0]["frames"][0]["x"]
+    deltas = [[a - b for a, b in zip(f["x"], start)] for r in runs for f in r["frames"]]
+    (d1, d2), share = _plane(deltas)
+    places = [[(sum(a * b for a, b in zip(f["x"], d1)) - sum(a * b for a, b in zip(start, d1)),
+                sum(a * b for a, b in zip(f["x"], d2)) - sum(a * b for a, b in zip(start, d2))) for f in r["frames"]] for r in runs]
+    xs, ys = [p[0] for r in places for p in r], [p[1] for r in places for p in r]
+    edge = lambda v: (min(v) - 0.2 * (max(v) - min(v) or 1), max(v) + 0.2 * (max(v) - min(v) or 1))
+    (x0, x1), (y0, y1) = edge(xs), edge(ys)
+    log = lambda v: math.log10(min(v, 1e6) + 1e-3)
+    raw = [[log(problem.cost([w + (x0 + (x1 - x0) * i / (cells - 1)) * a + (y0 + (y1 - y0) * j / (cells - 1)) * b
+                                for w, a, b in zip(start, d1, d2)])) for i in range(cells)] for j in range(cells)]
+    path = [log(f["c"]) for r in runs for f in r["frames"]]
+    low, high = min(min(map(min, raw)), min(path)), max(path) + 0.3
+    norm = lambda v: round(999 * (min(v, high) - low) / (high - low))
+    def sheet(px, py):  # the sheet's height under a point of the slice, for the check below
+        u, v = (px - x0) / (x1 - x0) * (cells - 1), (py - y0) / (y1 - y0) * (cells - 1)
+        i, j = min(cells - 2, int(u)), min(cells - 2, int(v))
+        s, t = u - i, v - j
+        return (raw[j][i] * (1 - s) + raw[j][i + 1] * s) * (1 - t) + (raw[j + 1][i] * (1 - s) + raw[j + 1][i + 1] * s) * t
+    gap = [abs(norm(log(f["c"])) - norm(sheet(*p))) for r, pl in zip(runs, places) for f, p in zip(r["frames"], pl)]
+    return {"cells": cells, "grid": [norm(v) for row in raw for v in row], "share": round(share, 3), "gap": round(sum(gap) / len(gap)), "weights": len(start),
+            "paths": [[[round((p[0] - x0) / (x1 - x0), 4), round((p[1] - y0) / (y1 - y0), 4), norm(log(f["c"]))]
+                       for f, p in zip(r["frames"], pl)] for r, pl in zip(runs, places)]}
+
+
+def _record(job):
     from zto.lab.api import load, solve
 
-    problems, runs = {}, {}
-    for n in NODES:
-        problems.setdefault(n["stage"], load(n["stage"]).describe())
-        for k in (n["key"], n["versus"]):
-            m = next(x for x in NODES if x["key"] == k)
-            if f"{k}@{n['stage']}" in runs:
-                continue
-            run = solve(load(n["stage"]), m["lab"], seed=seed, **m.get("settings", {}))
-            shown = [f for f in run["frames"] if "h" in f]
-            pick = sorted({round(i * (len(shown) - 1) / (frames - 1)) for i in range(frames)})
-            runs[f"{k}@{n['stage']}"] = {"score": run["score"], "solvedAt": run["solvedAt"], "frames": [
-                {"e": f["e"], "c": f["c"], "ok": f.get("ok"), "x": [float(f"{v:.3g}") for v in f["x"]]} for f in (shown[i] for i in pick)]}
-    for p in problems.values():
-        p.pop("spec", None)
-    return {"seed": seed, "problems": problems, "runs": runs}
+    key, stage, seed, frames = job
+    m = next(x for x in NODES if x["key"] == key)
+    run = solve(load(stage), m["lab"], seed=seed, **m.get("settings", {}))
+    shown = [f for f in run["frames"] if "h" in f]
+    pick = sorted({round(i * (len(shown) - 1) / (frames - 1)) for i in range(frames)})
+    return f"{key}@{stage}", {"score": run["score"], "solvedAt": run["solvedAt"], "frames": [shown[i] for i in pick]}
+
+
+def _land(job):
+    from zto.lab.api import load
+
+    node, runs = job
+    return node, hill(load(next(n for n in NODES if n["key"] == node)["stage"]), runs)
+
+
+def recordings(seed=0, frames=70, workers=2):
+    """Everything the Optimizers tab plays: one training per optimizer and problem, and one hill per pair."""
+    from multiprocessing import Pool
+
+    jobs = sorted({(k, n["stage"], seed, frames) for n in NODES for k in (n["key"], n["versus"])})
+    with Pool(workers) as pool:
+        runs = dict(pool.map(_record, jobs))
+        lands = dict(pool.map(_land, [(n["key"], [runs[f"{n['versus']}@{n['stage']}"], runs[f"{n['key']}@{n['stage']}"]]) for n in NODES]))
+    slim = {k: {"score": r["score"], "solvedAt": r["solvedAt"], "frames": [{"e": f["e"], "c": f["c"], "ok": f.get("ok")} for f in r["frames"]]}
+            for k, r in runs.items()}
+    return {"seed": seed, "runs": slim, "hills": lands}

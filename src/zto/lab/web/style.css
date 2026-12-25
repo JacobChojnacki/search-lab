@@ -48,7 +48,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 .scroll{overflow-x:auto}#matrix td,#matrix th{padding:7px 8px;border:2px solid var(--bg);text-align:center;font-size:14px}#matrix thead th{line-height:1.2;vertical-align:bottom}#matrix th:first-child{text-align:left;color:var(--ink);white-space:nowrap}
 #tip{position:fixed;z-index:9;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.45;padding:7px 10px;border-radius:4px;max-width:240px;font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
-body.replay aside,body.replay nav,body.replay .panel details{display:none}body.replay .top{grid-template-columns:minmax(0,1fr)}
+body.replay aside,body.replay nav,body.replay .terrains,body.replay .panel details{display:none}body.replay .top{grid-template-columns:minmax(0,1fr)}
 @media(min-width:1101px){aside{position:sticky;top:16px}}
 @media(max-width:1100px){.top{grid-template-columns:minmax(0,1fr)}aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}aside h2,.which,#message{grid-column:1/-1}#draw{grid-row:3/9;grid-column:1}#preset,aside>label{grid-column:2}#tools{grid-column:1/-1;grid-row:2}aside>*:not(h2,#draw,#tools,#message){grid-column:2}.avgrid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:640px){.panel header{flex-wrap:wrap}.panel header select{flex:1 1 60px}nav{gap:2px}nav a{padding:9px 8px;font-size:15px}.panel .note{white-space:normal;min-height:2.8em}.panel select{font-size:16px;padding:0}.charts{grid-template-columns:minmax(0,1fr)}.panels{gap:18px 12px}.panel .picture{display:none}aside{display:flex}#back,#ahead,#speed{display:none}.transport>*{flex:none}.transport #time{flex:1 1 60px;width:auto}.transport #speed{width:104px}#spent{min-width:0}#engine{margin-left:0}
@@ -81,6 +81,10 @@ body.playing main>*:not(.arena){display:none}
 #printed{margin:0;max-height:140px;overflow:auto;padding:8px 10px;background:var(--plane);font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
 #words td,#words th{padding:6px 8px 6px 0;font-size:14px}#words td:last-child{white-space:nowrap;color:var(--soft)}#words code{display:block;font:600 13px/1.5 ui-monospace,Menlo,Consolas,monospace}#words td span{color:var(--soft)}
 @media(max-width:1100px){#coder{display:flex}.code{height:420px}}@media(max-width:640px){.code pre,.code textarea{font-size:16px;padding-left:36px}.code pre span::before{width:26px;font-size:13px}}
+/* terrains, inside the lab */
+.terrains{display:flex;flex-wrap:wrap;gap:8px 28px;margin-bottom:14px}.terrains>div{display:grid;gap:4px}.terrains span{font-size:13px;color:var(--soft)}
+.terrains .seg{margin:0;gap:4px}.terrains a{color:inherit;text-decoration:none;padding:8px 14px;border:1px solid var(--rule);border-radius:4px;font-size:15px}.terrains a:hover{border-color:var(--ink)}
+.terrains a[aria-current]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 /* the family tree */
 body.reading main>*:not(.tree){display:none}
 .tree{display:grid;gap:18px}.treehead h2{margin-bottom:6px}.treehead p{color:var(--soft);max-width:82ch}
@@ -99,7 +103,8 @@ body.reading main>*:not(.tree){display:none}
 .node .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.node .acts button{flex:1 1 200px}
 .node pre{margin:4px 0 0;padding:10px 12px;background:var(--plane);border-radius:4px;overflow-x:auto;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
 .node pre span{display:block;width:max-content;min-width:100%;padding:0 12px}.node pre{padding:10px 0}.node pre span.new{background:color-mix(in oklab,var(--ink) 10%,transparent);box-shadow:inset 3px 0 0 var(--ink)}
-#reel{display:grid;gap:8px;margin:6px 0 4px;cursor:pointer}#reel .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#reel{display:grid;gap:8px;margin:6px 0 4px}#hill{display:block;width:100%;background:var(--plane);border-radius:4px;cursor:grab;touch-action:pan-y}#hill:active{cursor:grabbing}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px}.who{display:flex;align-items:baseline;gap:7px;font-size:14px}.who i{flex:none;width:11px;height:11px;border-radius:50%;align-self:center}.who b{font-weight:600;font-size:15px}.who span{color:var(--soft);font-variant-numeric:tabular-nums}
 .screen{margin:0;display:grid;gap:4px}.screen figcaption{display:flex;align-items:center;gap:7px;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden}.screen figcaption i{flex:none;width:11px;height:11px;border-radius:50%}
 .screen canvas{display:block;width:100%;background:var(--plane);border-radius:4px}.screen .now{font-size:13px;font-variant-numeric:tabular-nums;color:var(--soft)}
 #reelcurve{display:block;width:100%;border-radius:4px}#reel .small{font-size:13px}.node .picture{font-size:17px;line-height:1.4}

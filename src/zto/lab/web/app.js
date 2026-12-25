@@ -507,7 +507,8 @@ function about() { const P = S[K].P; $("title").textContent = P.title; $("hint")
 function show(kind) {
   Game.close(); Tree.close();
   K = kind; job++; const s = S[K];
-  document.querySelectorAll("#tabs a").forEach(a => KINDS[a.hash.slice(1)] === K ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  document.querySelectorAll("#tabs a").forEach(a => a.id === "labtab" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  document.querySelectorAll("#terrains a").forEach(a => KINDS[a.hash.slice(1)] === K ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"));
   buildPanels(); labs(); if (!REPLAY) { buildEditor(); Code.fill(); } say("");
   if (s.P) about(); top_ = longest(); restart(); refresh(); averages(); save();
   if (!REPLAY && (s.stale || empty(s).length)) solve(empty(s), s.stale);
@@ -545,6 +546,7 @@ $("run").onclick = () => { S[K].seed = Math.floor(Math.random() * 1e6); $("seed"
 function route() { // the game is a page of its own; the six worlds share the lab
   if (location.hash === "#game") { if (Game.levels) Game.open(); return true; }
   if (location.hash === "#optimizers") { if (route.ready) Tree.open(); return true; }
+  if (location.hash === "#lab") { history.replaceState(null, "", `#${TAB[K]}`); if (route.ready) show(K); return true; }
   const k = fromHash(); if (k && route.ready && (k !== K || Game.on || Tree.on)) show(k); return !!k;
 }
 addEventListener("hashchange", route);
@@ -583,7 +585,7 @@ document.fonts?.ready.then(redraw);
   if (played) { Game.levels = played.levels; Game.hands(); } else $("gametab").hidden = true;
   requestAnimationFrame(tick);
   const reading = location.hash === "#optimizers" || (!location.hash && old.tab === "optimizers");
-  if (played && !reading && (location.hash === "#game" || (!fromHash() && (!old.tab || old.tab === "game")))) Game.open();
+  if (played && !reading && (location.hash === "#game" || (!fromHash() && location.hash !== "#lab" && (!old.tab || old.tab === "game")))) Game.open();
   for (const list of Object.values(catalog.methods)) list.unshift({ key: "own", title: "My method", family: "your own", picture: "Your own code.", params: [] });
   Code.open = !!old.coding; Code.hands();
   bench = await get("benchmark.json").catch(() => null);

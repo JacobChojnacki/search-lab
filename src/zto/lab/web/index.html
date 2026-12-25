@@ -12,8 +12,8 @@
 <body>
 <header>
   <h1>Search lab</h1>
-  <nav id="tabs" aria-label="Kind of problem">
-    <a href="#game" id="gametab">Play</a><a href="#surface">Surface</a><a href="#network">Network</a><a href="#optimizers" id="treetab">Optimizers</a><a href="#flight">Flight</a><a href="#maze">Maze</a><a href="#tour">Round trip</a><a href="#harvest">Harvest</a>
+  <nav id="tabs" aria-label="Sections">
+    <a href="#game" id="gametab">Play</a><a href="#optimizers" id="treetab">Optimizers</a><a href="#lab" id="labtab">Lab</a>
   </nav>
   <p id="engine" role="status"></p>
 </header>
@@ -49,6 +49,10 @@
   </section>
   <div class="top">
   <section class="stage" aria-label="Methods at work">
+    <nav class="terrains" id="terrains" aria-label="Terrain">
+      <div><span>Smooth: a ball can roll</span><p class="seg"><a href="#surface">Surface</a><a href="#network">Network</a><a href="#flight">Flight</a></p></div>
+      <div><span>In steps: pick the next move</span><p class="seg"><a href="#maze">Maze</a><a href="#tour">Round trip</a><a href="#harvest">Harvest</a></p></div>
+    </nav>
     <div class="about"><h2 id="title"></h2><p id="hint"></p></div>
     <div class="labs seg" id="labs" aria-label="Experiments"></div>
     <div class="panels" id="panels"></div>

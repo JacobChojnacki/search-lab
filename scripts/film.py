@@ -13,7 +13,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-CLEAN = """body>header,.about,.labs,.key,.transport,aside,.charts,.score,.averages,.panel .note,.panel .picture,.panel details{display:none!important}.gauge{margin-top:4px!important}
+CLEAN = """body>header,.terrains,.about,.labs,.key,.transport,aside,.charts,.score,.averages,.panel .note,.panel .picture,.panel details{display:none!important}.gauge{margin-top:4px!important}
 main{padding:14px!important;max-width:none!important}.top{display:block!important}.panels{gap:12px 14px!important}
 .panel select{appearance:none;font-size:17px;border:0!important}.panel .now{font-size:16px;margin:5px 0 0}"""
 FILMS = [  # file, tab, experiment (None: as it opens), width of the page, seconds of search, seconds of ending
