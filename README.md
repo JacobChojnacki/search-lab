@@ -2,13 +2,17 @@
 
 **Four search methods, one problem, equal effort. Watch who finds the way.**
 
-![A drone has to cross a walled city. Gradient descent and CMA-ES get stuck in the wall, A* and a random tree find the window](Images/flight.gif)
+### [Open the live demo](https://jacobchojnacki.github.io/search-lab/)
+
+Nothing to install: the Python solvers run right in your browser.
+
+[![A drone has to cross a walled city. Gradient descent and CMA-ES get stuck in the wall, A* and a random tree find the window](Images/flight.gif)](https://jacobchojnacki.github.io/search-lab/#flight)
 
 A wall up to the ceiling, one small window. Gradient descent (A) pushes against the wall for ever. A\* (C) fills the air
 with cubes until it leaks through. The winner (D) lets a random tree find the window and a gradient round the corners.
 
 This is an interactive lab for optimization and search, from gradient descent to ant colonies, written in plain Python
-with a 3D page on top. Draw your own maze, city or map, type your own function, and see what each method does with it.
+with a 3D page on top. Draw your own maze, city or map, type your own function, and see what each method does with it. To run it on your own machine:
 
 ```bash
 git clone https://github.com/JacobChojnacki/search-lab && cd search-lab
@@ -114,7 +118,7 @@ function. Put it in `src/zto/lab/methods/` (and import it there) to have it in t
 
 The lab needs nothing beyond Python; the page ships with [three.js](https://threejs.org) (MIT). `scripts/build_site.py`
 builds a static version in which the same package runs inside the browser through WebAssembly, and
-`.github/workflows/demo.yml` puts it on GitHub Pages once Pages is switched on for the repository. The animations above are
+`.github/workflows/demo.yml` publishes it as the [live demo](https://jacobchojnacki.github.io/search-lab/) on every push to `main`. The animations above are
 filmed from real runs by `scripts/film.py`. Tests: `uv pip install -e ".[test]" && uv run pytest`.
 
 ## Course code
