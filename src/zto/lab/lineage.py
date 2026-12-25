@@ -13,7 +13,6 @@ NODES = [
         "key": "gd", "stage": "spiral", "versus": "sgd", "title": "Gradient descent", "year": 1847, "who": "Cauchy", "family": "one rate for all",
         "lab": "sgd", "settings": {"batch": 160}, "parents": [], "code": code.GD,
         "short": "Step downhill along the slope.",
-        "fixed": "The start of it all. The slope of the loss tells every weight which way is down; take a small step that way and repeat.",
         "picture": "A hiker who surveys the whole mountain before every single step: careful, but slow.",
         "remembers": "Nothing.",
         "careful": "Every step needs every example. With millions of them, one step takes ages.",
@@ -22,7 +21,6 @@ NODES = [
         "key": "sgd", "stage": "spiral", "versus": "gd", "title": "SGD", "year": 1951, "who": "Robbins and Monro", "family": "one rate for all",
         "lab": "sgd", "parents": ["gd"], "code": code.SGD,
         "short": "Guess the slope from a few examples.",
-        "fixed": "Gradient descent needs every example for one step. SGD looks at a small random batch: each step is rougher, but you get many more steps for the same work. Stochastic means the slope comes from a random batch. The steps themselves are not random.",
         "picture": "The same hiker in fog, judging the slope by the few stones at her feet: wrong in detail, right on average, and ten times more steps per hour.",
         "remembers": "Nothing.",
         "careful": "One step size for every weight, and it shakes with every batch.",
@@ -31,7 +29,6 @@ NODES = [
         "key": "momentum", "stage": "squeezed", "versus": "sgd", "title": "Momentum", "year": 1964, "who": "Polyak", "family": "one rate for all",
         "lab": "momentum", "parents": ["sgd"], "code": code.MOMENTUM,
         "short": "Keep part of the last step.",
-        "fixed": "SGD zigzags across narrow valleys and wobbles with every batch. Keeping part of the last step averages the wobble out and builds up speed along the valley floor. It also rolls through small dips.",
         "picture": "A heavy ball instead of a hiker: the wobbles cancel out, the common direction gathers speed.",
         "remembers": "One number per weight: its speed.",
         "careful": "A ball with speed can overshoot. One more number to choose: how much of the last step to keep.",
@@ -40,7 +37,6 @@ NODES = [
         "key": "nesterov", "stage": "spiral", "versus": "momentum", "title": "Nesterov momentum", "year": 1983, "who": "Nesterov", "family": "one rate for all",
         "lab": "nesterov", "parents": ["momentum"], "code": code.NESTEROV,
         "short": "Look where the speed is taking you.",
-        "fixed": "Momentum notices a bend only after flying past it. Nesterov steps as if it were already where its speed is carrying it, so it brakes before the bend.",
         "picture": "The heavy ball looks ahead and leans into the curve early.",
         "remembers": "One number per weight: its speed.",
         "careful": "A small change: in many runs it hardly differs from plain momentum.",
@@ -49,7 +45,6 @@ NODES = [
         "key": "adagrad", "stage": "squeezed", "versus": "sgd", "title": "Adagrad", "year": 2011, "who": "Duchi, Hazan and Singer", "family": "a rate per weight",
         "lab": "adagrad", "parents": ["sgd"], "code": code.ADAGRAD,
         "short": "Give every weight its own step size.",
-        "fixed": "One step size is too big for some weights and too small for others, for example when one input is in metres and another in kilometres. Adagrad divides each weight's step by the size of all its past slopes, so quiet weights take long steps and busy ones short.",
         "picture": "Every weight walks in its own shoes: those that moved a lot have worn them out and take small steps. The shoes never get replaced.",
         "remembers": "One number per weight: the sum of its squared slopes.",
         "careful": "The sum only grows, so every step size only shrinks. Long trainings can come to a halt.",
@@ -58,7 +53,6 @@ NODES = [
         "key": "rmsprop", "stage": "deep", "versus": "adagrad", "title": "RMSprop", "year": 2012, "who": "Hinton", "family": "a rate per weight",
         "lab": "rmsprop", "parents": ["adagrad"], "code": code.RMSPROP,
         "short": "The same, but forget old slopes.",
-        "fixed": "Adagrad adds up every slope it has ever seen, so its steps die out. RMSprop keeps a fading average instead, so a weight that has gone quiet gets its stride back.",
         "picture": "The same shoes, but they are judged by the last few steps only.",
         "remembers": "One number per weight: a fading average of its squared slopes.",
         "careful": "No memory of direction: it still wobbles like SGD.",
@@ -67,7 +61,6 @@ NODES = [
         "key": "adam", "stage": "squeezed", "versus": "momentum", "title": "Adam", "year": 2015, "who": "Kingma and Ba", "family": "a rate per weight",
         "lab": "adam", "parents": ["momentum", "rmsprop"], "code": code.ADAM,
         "short": "Momentum and RMSprop together.",
-        "fixed": "It joins the two big ideas: momentum remembers the direction, RMSprop sets a step size per weight. It also corrects the first steps, when both averages still start from zero and would be too small.",
         "picture": "The heavy ball, with its own gears for every weight.",
         "remembers": "Two numbers per weight: an average slope and an average squared slope.",
         "careful": "Weight decay, the usual way to keep weights small, gets divided by the step size too, so it hits different weights differently. AdamW fixes that.",
@@ -76,7 +69,6 @@ NODES = [
         "key": "nadam", "stage": "spiral", "versus": "adam", "title": "NAdam", "year": 2016, "who": "Dozat", "family": "a rate per weight",
         "lab": "nadam", "parents": ["adam", "nesterov"], "code": code.NADAM,
         "short": "Adam with Nesterov's look ahead.",
-        "fixed": "Adam's momentum also overshoots bends. NAdam adds Nesterov's look ahead to it.",
         "picture": "Adam that already leans into the next step.",
         "remembers": "Two numbers per weight, as Adam.",
         "careful": "As with Nesterov, the gain is usually small. Here it is the version without Dozat's momentum schedule.",
@@ -85,7 +77,6 @@ NODES = [
         "key": "adamw", "stage": "spiral", "versus": "adam", "title": "AdamW", "year": 2019, "who": "Loshchilov and Hutter", "family": "a rate per weight",
         "lab": "adamw", "parents": ["adam"], "code": code.ADAMW,
         "short": "Adam, and every weight shrinks a little.",
-        "fixed": "In Adam, weight decay goes through the gradient and is divided by each weight's step size, so weights with large slopes are hardly kept in check. AdamW shrinks every weight directly, by the same share. It is the default for most large models today.",
         "picture": "Adam on a rubber band: every weight is pulled gently back towards zero, equally hard, whatever its slope.",
         "remembers": "Two numbers per weight, as Adam.",
         "careful": "Its benefit is mostly better results on new data. This lab measures the loss on the training points only, so here it looks much like Adam.",
@@ -94,7 +85,6 @@ NODES = [
         "key": "muon", "stage": "deep", "versus": "adamw", "title": "Muon", "year": 2024, "who": "Jordan and others", "family": "whole matrices",
         "lab": "muon", "parents": ["nesterov"], "code": code.MUON,
         "short": "Treat a layer as one matrix, not a pile of numbers.",
-        "fixed": "Every optimizer above looks at each weight on its own. In a layer, a few strong directions then dominate each step and the rest are barely learned. Muon takes the layer's momentum as one matrix and gives every direction in it the same length.",
         "picture": "Not a ball on the mountain but a sheet pulled tight: it is pushed equally hard in every direction the gradient points to, so quiet directions move as well.",
         "remembers": "One number per weight: its speed.",
         "careful": "Only for the weight matrices of hidden layers: biases and the output layer still use AdamW. Each step costs a few extra matrix products. The code here is a simplified version.",
@@ -103,13 +93,158 @@ NODES = [
         "key": "noise_muon", "stage": "noisy", "versus": "muon", "title": "Noise-gated Muon", "year": 2026, "who": "this lab, an experiment", "family": "whole matrices",
         "lab": "noise_muon", "parents": ["muon"], "code": None,
         "short": "Our experiment: Muon that ignores the noise.",
-        "fixed": "Muon turns every direction up to full length, the noise of the batch included. This version measures the noise from the two halves of each batch and shrinks the directions buried in it to a plain SGD step.",
         "picture": "Muon with a noise gate: a full push only for directions louder than the hiss.",
         "remembers": "One number per weight, and how loud the noise is in each layer.",
         "careful": "Not a published method. In our tests it did not beat Muon: on points that can be separated, the noise fades together with the slope.",
     },
 ]
 FAMILIES = ["one rate for all", "a rate per weight", "whole matrices"]
+
+# For every node: the problem its parent had (None for the first), the fix, and the update rule, line by line, each with a note.
+# The rule is written in a small notation that _math turns into HTML: frac{a}{b}, sqrt{a}, hat{a}, x_t, x^{t+1}, <- for
+# "becomes", and [[...]] around what is new compared with the parent. A third item "was" marks a line of the parent's rule
+# shown for comparison. In notes, $...$ is math.
+WHY = {
+    "gd": (None,
+           "The slope of the loss tells every weight which way is down. Take a small step that way, and repeat.",
+           [("g = ∇L_{all}(w)", "the slope, computed from every example"),
+            ("w <- w - η g", "a small step downhill; $η$ is the step size")]),
+    "sgd": ("Gradient descent looks at every example before it takes a single step. With many examples, each step takes ages.",
+            "Guess the slope from a small random batch. Each step is rougher, but the same work buys many more of them.",
+            [("g = ∇L_{[[B]]}(w)", "$B$: a small random batch, new at every step"),
+             ("w <- w - η g", "unchanged")]),
+    "momentum": ("SGD zigzags across narrow valleys and wobbles with every batch.",
+                 "Keep part of the last step. The wobbles cancel out, and speed builds up along the valley floor.",
+                 [("g = ∇L_B(w)", "the slope from a batch, as in SGD"),
+                  ("[[m <- β m + g]]", "new: the speed $m$ keeps $β$ = 0.9 of the last step"),
+                  ("w <- w - η [[m]]", "step along the speed, not along the slope")]),
+    "nesterov": ("Momentum notices a bend only after it has flown past it.",
+                 "Step from where the speed is about to carry you, so it brakes before the bend.",
+                 [("m <- β m + g", "the speed, as in Momentum"),
+                  ("w <- w - η [[(g + β m)]]", "new: the slope plus where the speed goes next")]),
+    "adagrad": ("One step size for all weights is too big for some and too small for others, for example when one input is in metres and another in kilometres.",
+                "Divide each weight's step by the size of all its past slopes: busy weights take short steps, quiet ones long.",
+                [("[[s <- s + g^2]]", "new: $s$ adds up the squared slopes, one number per weight"),
+                 ("w <- w - η [[frac{g}{sqrt{s} + ε}]]", "new: each step is divided by that weight's own history; $ε$ only avoids dividing by zero")]),
+    "rmsprop": ("Adagrad adds up every slope it has ever seen. The sum only grows, so its steps shrink until they die out.",
+                "Keep a fading average of the squared slopes instead, so a weight that has gone quiet gets its stride back.",
+                [("s <- s + g^2", "Adagrad: the sum of every squared slope", "was"),
+                 ("s <- [[β]] s + [[(1 - β)]] g^2", "new: keep $β$ = 0.9 of the old average, add a tenth of the new squared slope"),
+                 ("w <- w - η frac{g}{sqrt{s} + ε}", "unchanged")]),
+    "adam": ("Momentum remembers the direction but has one step size for all weights. RMSprop has a step size per weight but no memory of direction.",
+             "Use both. And because both averages start at zero, scale them up during the first steps.",
+             [("m <- β_1 m + (1 - β_1) g", "direction, as in Momentum (now an average)"),
+              ("s <- β_2 s + (1 - β_2) g^2", "size, as in RMSprop"),
+              ("[[hat{m} = frac{m}{1 - β_1^t}]],  [[hat{s} = frac{s}{1 - β_2^t}]]", "new: undo the start at zero; $t$ counts the steps"),
+              ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε}", "Momentum's direction, RMSprop's step size")]),
+    "nadam": ("Adam's momentum still overshoots bends, just as plain momentum does.",
+              "Add Nesterov's look ahead: use where the average will be after this step.",
+              [("m, s, hat{s}", "as in Adam"),
+               ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε}", "Adam", "was"),
+               ("w <- w - η frac{[[β_1 frac{m}{1 - β_1^{t+1}} + (1 - β_1) frac{g}{1 - β_1^t}]]}{sqrt{hat{s}} + ε}", "new: the top mixes the next step's average with the fresh slope")]),
+    "adamw": ("In Adam, weight decay is added to the slope, so it is divided by each weight's step size as well: weights with big slopes are hardly kept small.",
+              "Shrink every weight directly, by the same share, outside the division.",
+              [("g <- g + λ w", "Adam's weight decay: added to the slope, so later divided by $sqrt{hat{s}}$", "was"),
+               ("w <- w - η frac{hat{m}}{sqrt{hat{s}} + ε} [[- η λ w]]", "new: every weight shrinks by the same share; $λ$ = 0.01")]),
+    "muon": ("Every optimizer above treats each weight on its own. In a layer, a few strong directions then take over each step, and the rest are barely learned.",
+             "Treat the layer's momentum as one matrix and give every direction in it the same length.",
+             [("M <- β M + G", "$G$: the slopes of one layer, as a matrix; $M$: its speed"),
+              ("G + β M = U Σ V^T", "split into directions ($U$, $V$) and their strengths $Σ$, as in Nesterov"),
+              ("[[O = U V^T]]", "new: every strength set to 1 (found with five Newton–Schulz steps)"),
+              ("W <- W - η · 0.2 sqrt{max(r, c)} · [[O]]", "$r × c$: the shape of the layer. Biases and the output layer still use AdamW")]),
+    "noise_muon": ("Muon turns every direction up to full length, the noise of the batch included.",
+                   "Measure the noise from the two halves of each batch, and shrink the directions buried in it to a plain SGD step.",
+                   [("M <- β M + G,   G + β M = U Σ V^T", "as in Muon"),
+                    ("O = U V^T", "Muon: every strength becomes 1", "was"),
+                    ("O = U [[frac{Σ}{sqrt{Σ^2 + τ^2}}]] V^T", "new: $τ$ is how big pure noise looks, measured from the gap between the two halves of the batch. Far above it a strength becomes 1, as in Muon; deep in it, it stays a plain step")]),
+}
+
+def _math(src):
+    """The small notation of WHY as MathML, which browsers draw themselves: fractions, roots, hats, sub- and superscripts,
+    and <mrow class="new"> around what is new."""
+    import html
+
+    def group(s, i):  # s[i] is "{": the text up to the matching "}", and where it ends
+        depth = 0
+        for j in range(i, len(s)):
+            depth += {"{": 1, "}": -1}.get(s[j], 0)
+            if depth == 0:
+                return s[i + 1:j], j + 1
+        raise ValueError(f"unclosed brace in {src!r}")
+
+    def row(xml):
+        return f"<mrow>{xml}</mrow>"
+
+    def walk(s):
+        atoms, i = [], 0  # each atom: [xml, base, sub, sup] so that a later ^ can join an earlier _
+        def add(xml):
+            atoms.append([xml, None, None, None])
+        while i < len(s):
+            c = s[i]
+            if s.startswith("frac{", i):
+                a, i = group(s, i + 4)
+                b, i = group(s, i)
+                add(f"<mfrac>{row(walk(a))}{row(walk(b))}</mfrac>")
+            elif s.startswith("sqrt{", i):
+                a, i = group(s, i + 4)
+                add(f"<msqrt>{walk(a)}</msqrt>")
+            elif s.startswith("hat{", i):
+                a, i = group(s, i + 3)
+                add(f'<mover accent="true">{row(walk(a))}<mo>^</mo></mover>')
+            elif s.startswith("[[", i):
+                j = s.index("]]", i)
+                add(f'<mrow class="new">{walk(s[i + 2:j])}</mrow>')
+                i = j + 2
+            elif c in "_^":
+                a, i = group(s, i + 1) if s[i + 1] == "{" else (s[i + 1], i + 2)
+                arg = "<mo>⊤</mo>" if (a, c) == ("T", "^") else row(walk(a))
+                last = atoms.pop()
+                base, sub = (last[1], last[2]) if last[1] is not None else (last[0], None)
+                if c == "_":
+                    add(f"<msub>{base}{arg}</msub>"); atoms[-1][1:3] = [base, arg]
+                elif sub is not None:
+                    add(f"<msubsup>{base}{sub}{arg}</msubsup>")
+                else:
+                    add(f"<msup>{base}{arg}</msup>")
+            elif s.startswith("<-", i):
+                add("<mo>←</mo>"); i += 2
+            elif c == " ":
+                j = i
+                while j < len(s) and s[j] == " ":
+                    j += 1
+                if j - i >= 2 and atoms:
+                    add('<mspace width="0.8em"></mspace>')
+                i = j
+            elif c.isdigit() or (c == "." and i + 1 < len(s) and s[i + 1].isdigit()):
+                j = i
+                while j < len(s) and (s[j].isdigit() or s[j] == "."):
+                    j += 1
+                add(f"<mn>{s[i:j]}</mn>"); i = j
+            elif c.isalpha():
+                j = i + 1
+                while c.isascii() and j < len(s) and s[j].isascii() and s[j].isalpha():
+                    j += 1
+                add(f"<mi>{html.escape(s[i:j])}</mi>"); i = j
+            else:
+                fixed = ' stretchy="false"' if c in "()" else ""
+                add(f"<mo{fixed}>{html.escape({'-': '−', '*': '·'}.get(c, c))}</mo>"); i += 1
+        return "".join(a[0] for a in atoms)
+
+    return f'<math displaystyle="true">{walk(src)}</math>'
+
+
+def _note(text):
+    """A note: plain words, with $...$ parts as math."""
+    import html
+
+    parts = text.split("$")
+    return "".join(_math(p).replace(' displaystyle="true"', "") if k % 2 else html.escape(p) for k, p in enumerate(parts))
+
+
+for _n in NODES:
+    _problem, _fix, _rule = WHY[_n["key"]]
+    _n.update(problem=_problem, fix=_fix,
+              rule=[{"eq": _math(r[0]), "why": _note(r[1]), "was": len(r) > 2} for r in _rule])
 
 
 def _plane(deltas, turns=300):

@@ -240,22 +240,22 @@ SGD = PLAIN
 MOMENTUM = '''def search(world, rate=0.3, beta=0.9):
     \"\"\"Momentum: keep part of the last step.\"\"\"
     w = world.start
-    speed = [0.0] * world.dim
+    m = [0.0] * world.dim       # speed
     while True:
         g = world.slope(w)
-        speed = [beta * s + b for s, b in zip(speed, g)]
-        w = [a - rate * s for a, s in zip(w, speed)]
+        m = [beta * a + b for a, b in zip(m, g)]
+        w = [a - rate * b for a, b in zip(w, m)]
 '''
 
 NESTEROV = '''def search(world, rate=0.3, beta=0.9):
     \"\"\"Nesterov: step where the speed is taking you.\"\"\"
     w = world.start
-    speed = [0.0] * world.dim
+    m = [0.0] * world.dim       # speed
     while True:
         g = world.slope(w)
-        speed = [beta * s + b for s, b in zip(speed, g)]
-        ahead = [b + beta * s for s, b in zip(speed, g)]
-        w = [a - rate * s for a, s in zip(w, ahead)]
+        m = [beta * a + b for a, b in zip(m, g)]
+        ahead = [b + beta * a for a, b in zip(m, g)]
+        w = [a - rate * b for a, b in zip(w, ahead)]
 '''
 
 ADAGRAD = '''from math import sqrt
@@ -263,86 +263,59 @@ ADAGRAD = '''from math import sqrt
 def search(world, rate=1.0):
     \"\"\"Adagrad: every weight gets its own step size.\"\"\"
     w = world.start
-    total = [0.0] * world.dim   # all squared slopes so far
+    s = [0.0] * world.dim       # squared slopes
     while True:
         g = world.slope(w)
-        total = [t + b * b for t, b in zip(total, g)]
-        w = [a - rate * b / (sqrt(t) + 1e-8)
-             for a, b, t in zip(w, g, total)]
+        s = [a + b * b
+             for a, b in zip(s, g)]
+        w = [a - rate * b / (sqrt(c) + 1e-8)
+             for a, b, c in zip(w, g, s)]
 '''
 
 RMSPROP = '''from math import sqrt
 
-def search(world, rate=0.1, memory=0.9):
+def search(world, rate=0.1, beta=0.9):
     \"\"\"RMSprop: the same, but old slopes fade away.\"\"\"
     w = world.start
-    recent = [0.0] * world.dim  # squared slopes, fading
+    s = [0.0] * world.dim       # squared slopes
     while True:
         g = world.slope(w)
-        recent = [memory * r + (1 - memory) * b * b
-                  for r, b in zip(recent, g)]
-        w = [a - rate * b / (sqrt(r) + 1e-8)
-             for a, b, r in zip(w, g, recent)]
+        s = [beta * a + (1 - beta) * b * b
+             for a, b in zip(s, g)]
+        w = [a - rate * b / (sqrt(c) + 1e-8)
+             for a, b, c in zip(w, g, s)]
 '''
 
-ADAM = '''from math import sqrt
+_ADAM_START = '''from math import sqrt
 
-def search(world, rate=0.1, b1=0.9, b2=0.999):
-    \"\"\"Adam: momentum and RMSprop together.\"\"\"
+def search(world, rate=0.1, b1=0.9, b2=0.999{extra}):
+    \"\"\"{doc}\"\"\"
     w = world.start
-    m = [0.0] * world.dim       # average slope
-    v = [0.0] * world.dim       # average squared slope
+    m = [0.0] * world.dim       # speed
+    s = [0.0] * world.dim       # squared slopes
     t = 0
     while True:
         t += 1
         g = world.slope(w)
         m = [b1 * a + (1 - b1) * b for a, b in zip(m, g)]
-        v = [b2 * a + (1 - b2) * b * b for a, b in zip(v, g)]
+        s = [b2 * a + (1 - b2) * b * b for a, b in zip(s, g)]
         up = 1 - b1 ** t        # both start at zero,
         down = 1 - b2 ** t      # so scale them up
-        w = [a - rate * (p / up) / (sqrt(q / down) + 1e-8)
-             for a, p, q in zip(w, m, v)]
 '''
 
-NADAM = '''from math import sqrt
+ADAM = _ADAM_START.format(extra="", doc="Adam: momentum and RMSprop together.") + '''        w = [a - rate * (p / up) / (sqrt(q / down) + 1e-8)
+             for a, p, q in zip(w, m, s)]
+'''
 
-def search(world, rate=0.1, b1=0.9, b2=0.999):
-    \"\"\"NAdam: Adam that leans into the next step.\"\"\"
-    w = world.start
-    m = [0.0] * world.dim       # average slope
-    v = [0.0] * world.dim       # average squared slope
-    t = 0
-    while True:
-        t += 1
-        g = world.slope(w)
-        m = [b1 * a + (1 - b1) * b for a, b in zip(m, g)]
-        v = [b2 * a + (1 - b2) * b * b for a, b in zip(v, g)]
-        up = 1 - b1 ** t        # both start at zero,
-        down = 1 - b2 ** t      # so scale them up
-        next_up = 1 - b1 ** (t + 1)
+NADAM = _ADAM_START.format(extra="", doc="NAdam: Adam that leans into the next step.") + '''        next_up = 1 - b1 ** (t + 1)
         w = [a - rate * (b1 * p / next_up + (1 - b1) * b / up)
              / (sqrt(q / down) + 1e-8)
-             for a, p, q, b in zip(w, m, v, g)]
+             for a, p, q, b in zip(w, m, s, g)]
 '''
 
-ADAMW = '''from math import sqrt
-
-def search(world, rate=0.1, b1=0.9, b2=0.999, decay=0.01):
-    \"\"\"AdamW: Adam, and every weight shrinks a little.\"\"\"
-    w = world.start
-    m = [0.0] * world.dim       # average slope
-    v = [0.0] * world.dim       # average squared slope
-    t = 0
-    while True:
-        t += 1
-        g = world.slope(w)
-        m = [b1 * a + (1 - b1) * b for a, b in zip(m, g)]
-        v = [b2 * a + (1 - b2) * b * b for a, b in zip(v, g)]
-        up = 1 - b1 ** t        # both start at zero,
-        down = 1 - b2 ** t      # so scale them up
-        w = [a - rate * (p / up) / (sqrt(q / down) + 1e-8)
+ADAMW = _ADAM_START.format(extra=", decay=0.01", doc="AdamW: Adam, and every weight shrinks a little.") + '''        w = [a - rate * (p / up) / (sqrt(q / down) + 1e-8)
              - rate * decay * a
-             for a, p, q in zip(w, m, v)]
+             for a, p, q in zip(w, m, s)]
 '''
 
 MUON = '''from math import sqrt
@@ -350,20 +323,20 @@ MUON = '''from math import sqrt
 def search(world, rate=0.1, beta=0.95):
     \"\"\"Muon, simplified: whole layers, every direction equal.\"\"\"
     w = world.start
-    speed = [0.0] * world.dim
+    m = [0.0] * world.dim       # speed
     while True:
         g = world.slope(w)
-        speed = [beta * s + b for s, b in zip(speed, g)]
-        ahead = [b + beta * s for s, b in zip(speed, g)]
+        m = [beta * a + b for a, b in zip(m, g)]
+        ahead = [b + beta * a for a, b in zip(m, g)]
         layers = world.matrices(ahead)
         steps = []
-        for m in layers[:-1]:
-            size = 0.2 * sqrt(max(len(m), len(m[0])))
-            o = world.orthogonalize(m)
+        for layer in layers[:-1]:
+            size = 0.2 * sqrt(max(len(layer), len(layer[0])))
+            o = world.orthogonalize(layer)
             steps.append([[size * x for x in row] for row in o])
         steps.append(layers[-1])    # output layer: a plain step
         step = world.flat(steps)
-        w = [a - rate * s for a, s in zip(w, step)]
+        w = [a - rate * b for a, b in zip(w, step)]
 '''
 
 EXAMPLES = {

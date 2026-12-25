@@ -134,35 +134,80 @@ const Tree = (() => {
     document.querySelectorAll(".tnode").forEach(b => b.setAttribute("aria-pressed", b.dataset.key === picked));
     const n = by(picked); document.querySelectorAll("#treemap path").forEach(p => p.classList.toggle("near", p.dataset.to === picked || p.dataset.from === picked && kids(n).some(c => c.key === p.dataset.to)));
   }
-  const lines = code => new Set((code || "").split("\n").map(l => l.trim()).filter(Boolean));
+  /* ---- the code: a line diff against the nearest older optimizer, unchanged stretches folded ---- */
+  function diff(a, b) { // longest common subsequence of lines: [kind, line], kind " " kept, "-" gone, "+" new
+    const A = a.replace(/\n+$/, "").split("\n"), B = b.replace(/\n+$/, "").split("\n"), same = (x, y) => x.trim() === y.trim();
+    const L = Array.from({ length: A.length + 1 }, () => new Int16Array(B.length + 1));
+    for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) L[i][j] = same(A[i], B[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const out = []; let i = 0, j = 0;
+    while (i < A.length || j < B.length) {
+      if (i < A.length && j < B.length && same(A[i], B[j])) { out.push([" ", B[j]]); i++; j++; }
+      else if (i < A.length && (j >= B.length || L[i + 1][j] >= L[i][j + 1])) out.push(["-", A[i++]]);
+      else out.push(["+", B[j++]]);
+    }
+    return out;
+  }
+  function changes(n) { // the older optimizer whose code is closest, and the diff against it
+    const older = [...new Set([...n.parents, n.versus])].map(by).filter(o => o?.code && o.year < n.year);
+    return older.map(o => ({ o, d: diff(o.code, n.code) })).sort((x, y) => x.d.filter(r => r[0] !== " ").length - y.d.filter(r => r[0] !== " ").length)[0];
+  }
+  function codeBlock(rows) {
+    const pre = el("pre", { className: "diff" }), any = rows.some(q => q[0] !== " "), near = rows.map((r, k) => !any || rows.slice(Math.max(0, k - 1), k + 2).some(q => q[0] !== " "));
+    for (let k = 0; k < rows.length;) { let e = k; while (e < rows.length && !near[e]) e++; if (e - k < 3) for (let q = k; q < e; q++) near[q] = true; k = Math.max(e, k + 1); } // fold only three lines or more
+    const line = ([k, t]) => el("span", { className: { "+": "add", "-": "del", " ": "" }[k], textContent: t || " " }, ), mark = (e, k) => (e.dataset.k = { "+": "+", "-": "−", " ": "" }[k], e);
+    for (let k = 0; k < rows.length;) {
+      if (near[k]) { pre.append(mark(line(rows[k]), rows[k][0])); k++; continue; }
+      const from = k; while (k < rows.length && !near[k]) k++;
+      const hidden = rows.slice(from, k), fold = el("button", { className: "fold", textContent: `⋯ ${hidden.length} unchanged line${hidden.length > 1 ? "s" : ""}` });
+      fold.onclick = () => fold.replaceWith(...hidden.map(r => mark(line(r), r[0]))); pre.append(fold);
+    }
+    return pre;
+  }
+
+  /* ---- the card for one optimizer ---- */
+  const section = (title, ...kids) => el("section", {}, el("h4", { textContent: title }), ...kids);
+  const dot = i => el("i", { className: "dot", style: `background:var(--m${i})` });
+  function rule(n) {
+    const box = el("div", { className: "rule" });
+    for (const r of n.rule) {
+      const eq = el("div", { className: "eq" + (r.was ? " was" : "") }), why = el("div", { className: "why" + (r.was ? " was" : "") });
+      eq.innerHTML = r.eq; why.innerHTML = r.why; box.append(eq, why); // our own HTML, built from lineage.py
+    }
+    return box;
+  }
   function pick(key, tapped) {
     picked = key; const n = by(key), ev = evidence(n), box = $("node"), v = by(n.versus); mark(); save();
     const link = k => el("button", { className: "chip", textContent: by(k).title, onclick: () => pick(k, true) });
-    const older = new Set(n.parents.flatMap(k => [...lines(by(k).code)])), code = n.code || by("muon").code;
-    const pre = el("pre"); (n.code || "").replace(/\n+$/, "").split("\n").forEach(l => pre.append(el("span", { className: older.size && l.trim() && !older.has(l.trim()) ? "new" : "", textContent: l || " " })));
-    const H = film?.hills?.[key], who = (name, i) => el("span", { className: "who" }, el("i", { style: `background:var(--m${i})` }), el("b", { textContent: name }), el("span", { id: `now${i}` }));
+    const from = n.parents.map(k => by(k).title).join(" and "), cd = n.code && changes(n), code = n.code || by("muon").code;
+    const H = film?.hills?.[key], who = (name, i) => el("span", { className: "who" }, dot(i), el("b", { textContent: name }), el("span", { id: `now${i}` }));
     const hillcv = el("canvas", { id: "hill", ariaLabel: `${v.title} and ${n.title} rolling down the loss of the network` }); hands(hillcv);
+    const fixes = el("dl", { className: "fixes" },
+      ...(n.problem ? [el("dt", {}, `The problem in ${from}`), el("dd", { textContent: n.problem })] : []),
+      el("dt", {}, n.problem ? `What ${n.title} does` : "The idea"), el("dd", { className: "fix", textContent: n.fix }),
+      el("dt", {}, "Picture it"), el("dd", { className: "picture", textContent: n.picture }));
+    const out = cd ? cd.d.filter(r => r[0] === "-").length : 0, inn = cd ? cd.d.filter(r => r[0] === "+").length : 0;
     box.replaceChildren(
-      el("h3", { textContent: n.title }),
-      el("p", { className: "meta", textContent: `${n.year} · ${n.who}` }),
-      el("p", { className: "short", textContent: n.short }),
-      el("div", { id: "reel" },
-        el("div", { className: "legend" }, who(v.title, 0), who(n.title, 1)),
-        hillcv,
-        el("canvas", { id: "reelcurve", ariaLabel: "Loss of both against examples seen" }),
-        el("p", { className: "small" }, el("span", { id: "reelclock" }), H ? ` on “${catalog.presets.network[n.stage]}”. The hill is the real loss of this network (height, on a log scale) over the flat slice of its ${H.weights} weights in which both moved most; the slice holds ${Math.round(100 * H.share)}% of their movement. Both start at the ring. ${GL.ready() ? "Drag to turn, click" : "Click"} to pause.` : "")),
-      el("p", { className: "picture", textContent: n.picture }),
-      ...ev.text.map(t => el("p", { className: "small", textContent: t })),
-      el("div", { className: "acts" },
-        el("button", { className: "go", textContent: "Open both in the lab", onclick: () => watch(ev) }),
-        el("button", { textContent: n.code ? "Start your own from this" : "Start your own from Muon", onclick: () => startFrom(code, `Started from ${n.code ? n.title : "Muon"}. Change a line, press Run, then test it on all five problems.`) })),
-      el("details", { className: "more" }, el("summary", { textContent: n.parents.length ? "Why it exists, what to watch out for, its code" : "The idea, what to watch out for, its code" }),
-        ...(n.parents.length || kids(n).length ? [el("p", { className: "links" }, ...(n.parents.length ? ["Comes from ", ...n.parents.map(link)] : []), ...(kids(n).length ? [n.parents.length ? " · Led to " : "Led to ", ...kids(n).map(c => link(c.key))] : []))] : []),
-        el("h4", { textContent: n.parents.length ? "What it fixed" : "The idea" }), el("p", { textContent: n.fixed }),
-        el("h4", { textContent: "Watch out" }), el("p", { textContent: n.careful }),
-        el("h4", { textContent: "It remembers" }), el("p", { textContent: n.remembers }),
-        ...(n.code ? [el("h4", { textContent: n.parents.length ? `The rule in code, new lines compared with ${n.parents.map(k => by(k).title).join(" and ")} marked` : "The rule in code" }), pre]
-          : [el("h4", { textContent: "The rule" }), el("p", { textContent: "Momentum as in Muon; then every singular value s of the layer's momentum becomes s divided by the square root of s squared plus tau squared, where tau is the edge of the noise measured from the two halves of the batch. Far above the noise this is Muon, deep in it a plain SGD step." })])));
+      el("header", {},
+        el("h3", { textContent: n.title }),
+        el("p", { className: "meta", textContent: `${n.year} · ${n.who}` }),
+        el("p", { className: "short", textContent: n.short }),
+        ...(n.parents.length || kids(n).length ? [el("p", { className: "links" }, ...(n.parents.length ? ["Comes from ", ...n.parents.map(link)] : []), ...(kids(n).length ? [n.parents.length ? " · Led to " : "Led to ", ...kids(n).map(c => link(c.key))] : []))] : [])),
+      section(n.problem ? "What it fixes" : "What it does", fixes),
+      section("The rule", ...(n.parents.length ? [el("p", { className: "small" }, el("mark", { className: "key", textContent: "Marked" }), ` is new compared with ${from}. Faded lines are the old version, for comparison.`)] : []), rule(n)),
+      section(`Watch them train on “${catalog.presets.network[n.stage]}”`,
+        el("div", { id: "reel" },
+          el("div", { className: "legend" }, who(v.title, 0), who(n.title, 1)),
+          hillcv,
+          el("canvas", { id: "reelcurve", ariaLabel: "Loss of both against examples seen" }),
+          el("p", { className: "small" }, el("span", { id: "reelclock" }), H ? `. Height is the network's real loss (log scale), over the slice of its ${H.weights} weights that holds ${Math.round(100 * H.share)}% of their movement. Both start at the ring. ${GL.ready() ? "Drag to turn, click" : "Click"} to pause.` : "")),
+        ...ev.text.map(t => el("p", { className: "result", textContent: t })),
+        el("div", { className: "acts" }, el("button", { className: "go", textContent: "Open both in the lab", onclick: () => watch(ev) }))),
+      section(cd ? `The code: what changed from ${cd.o.title}` : "The code",
+        ...(cd ? [el("p", { className: "small legend2" }, el("span", { className: "del key" }, `− ${out} line${out === 1 ? "" : "s"} of ${cd.o.title}`), el("span", { className: "add key" }, `+ ${inn} new line${inn === 1 ? "" : "s"}`))] : []),
+        ...(n.code ? [codeBlock(cd ? cd.d : n.code.replace(/\n+$/, "").split("\n").map(t => [" ", t]))]
+          : [el("p", { className: "small", textContent: "Not in the editor yet: it needs the layer's singular values. Start from Muon instead and add the gate." })]),
+        el("div", { className: "acts" }, el("button", { textContent: n.code ? "Start your own from this" : "Start your own from Muon", onclick: () => startFrom(code, `Started from ${n.code ? n.title : "Muon"}. Change a line, press Run, then test it on all five problems.`) }))),
+      section("Good to know", el("dl", { className: "facts" }, el("dt", { textContent: "Watch out" }), el("dd", { textContent: n.careful }), el("dt", { textContent: "It remembers" }), el("dd", { textContent: n.remembers }))));
     held = false; play(n);
     if (tapped && $("treemap").classList.contains("list")) box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   }

@@ -448,7 +448,11 @@ def test_the_family_tree_holds_together():
     for n in NODES:
         assert n["lab"] in methods and n["family"] in FAMILIES
         assert all(p in keys and keys[p]["year"] < n["year"] for p in n["parents"])
-        assert all(n[f] for f in ("short", "fixed", "picture", "remembers", "careful"))
+        assert all(n[f] for f in ("short", "fix", "picture", "remembers", "careful", "rule")) and bool(n["problem"]) == bool(n["parents"])
+        for r in n["rule"]:  # the notation is fully turned into HTML, and the marks are balanced
+            assert not any(t in r["eq"] + r["why"] for t in ("{", "}", "[[", "]]", "$", "<-"))
+            assert r["eq"].startswith("<math") and r["eq"].count("<mrow") == r["eq"].count("</mrow>")
+        assert n["parents"] == [] or any('class="new"' in r["eq"] for r in n["rule"])
         assert n["versus"] in keys and n["stage"] in PRESETS["network"]
         if n["code"]:
             assert max(map(len, n["code"].split("\n"))) <= 64
