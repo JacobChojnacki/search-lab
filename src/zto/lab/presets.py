@@ -7,6 +7,7 @@ import random
 from zto.lab.flight import city, slalom, window
 from zto.lab.landscape import LANDSCAPES, Landscape
 from zto.lab.maze import Maze, carve, swamp, trap
+from zto.lab.network import island, moons, spiral
 from zto.lab.routes import Harvest, Tour
 
 ITALY = {
@@ -75,6 +76,17 @@ BEST = {
 
 PRESETS = {
     "landscape": {name: (item[0], lambda name=name: Landscape(name)) for name, item in LANDSCAPES.items()},
+    "network": {
+        "spiral": ("Spiral", spiral),
+        "moons": ("Two moons", lambda: moons(hidden=(8,))),
+        "island": ("Island", lambda: island(hidden=(6,))),
+        "squeezed": ("Inputs out of scale", lambda: moons(
+            hidden=(8,), scale=(2, 0.04), title="Inputs out of scale",
+            hint="Two moons again, but the network gets one coordinate fifty times smaller, like metres next to kilometres.")),
+        "deep": ("Deep and fading", lambda: moons(
+            hidden=(6, 6, 6, 6), activation="sigmoid", title="Deep and fading",
+            hint="Four sigmoid layers. On the way back each one multiplies the slope by a quarter at most, so the first layer hears a whisper.")),
+    },
     "flight": {
         "window": ("The window", lambda: window(BEST["window"])),
         "downtown": ("Downtown", lambda: city(best=BEST["downtown"])),
@@ -105,6 +117,7 @@ PRESETS = {
 STARTERS = {
     "flight": ["gradient", "cma_es", "astar", "tree_polish"],
     "landscape": ["gradient", "momentum", "annealing", "cma_es"],
+    "network": ["sgd", "momentum", "rmsprop", "adam"],
     "maze": ["gradient", "potential", "astar", "q_learning"],
     "tsp": ["elastic_net", "two_opt", "annealing", "ants"],
     "harvest": ["greedy_value", "policy_gradient", "annealing", "ants"],

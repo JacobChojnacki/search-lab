@@ -92,7 +92,11 @@ const GL = (() => {
     const up = i => { const p = S.at(i); p.y = s * 1.5; return p; }; scene.add(S.pick, shade, sign("S", up(P.start), Math.max(.6, s * 1.6), 0), sign("E", up(P.exit), Math.max(.6, s * 1.6), 1));
     return S;
   }
-  const BUILD = { landscape: terrain, flight: town, maze: labyrinth };
+  function table(P) { // the base under the sheet that a network bends
+    const scene = new T.Scene(); light(scene, 1.5); const base = new T.Mesh(new T.BoxGeometry(W, .3, W), matt(C.dark ? "#3a3a38" : "#b9b9b2")); base.position.y = -.2; scene.add(base);
+    return { scene, size: [W, W], top: 2.6 };
+  }
+  const BUILD = { network: table, landscape: terrain, flight: town, maze: labyrinth };
   function set(kind, P) {
     if (stage && stage.P === P && stage.dark === C.dark && stage.spec === P.spec) return stage;
     if (stage) { drop(stage.scene); casts.forEach(c => c && drop(c.group)); casts = []; }
@@ -144,7 +148,18 @@ const GL = (() => {
     const floor = new T.Mesh(new T.PlaneGeometry(...S.size).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map, toneMapped: false })); G.add(floor);
     const f = R.frames[k]; if (f.x) { const p = S.at(f.x[f.x.length - 1]); p.y = S.cell * .4; G.add(ball(p, S.cell * .38, matt(colour, { emissive: new T.Color(colour), emissiveIntensity: .4 }))); }
   }
-  const CAST = { landscape: surfaceCast, flight: flightCast, maze: mazeCast };
+  function networkCast(G, S, P, R, k, colour) { // height = how sure the network is that a point is light
+    const n = 73, F = netField(P, R.frames[k].x, n), tall = 2.2, [lo, hi] = P.bounds, high = (u, v) => .05 + netAt(F, n, u, v) * tall;
+    const geo = new T.PlaneGeometry(W, W, n - 1, n - 1).rotateX(-Math.PI / 2), q = geo.attributes.position, tint = new Float32Array(q.count * 3), shade = new T.Color();
+    for (let i = 0; i < q.count; i++) { const v = F[(n - 1 - (i / n | 0)) * n + i % n], t = Math.round(netTone(v)); q.setY(i, .05 + v * tall); shade.set(`rgb(${t},${t},${t})`).toArray(tint, i * 3); }
+    geo.setAttribute("color", new T.BufferAttribute(tint, 3)); geo.computeVertexNormals(); G.add(new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })));
+    const side = []; for (const f of [t => [t, 0], t => [1, t], t => [1 - t, 1], t => [0, 1 - t]]) for (let i = 0; i < n - 1; i++) { const [A, B] = [i, i + 1].map(j => { const [u, v] = f(j / (n - 1)); return [(u - .5) * W, high(u, v), (.5 - v) * W]; }); side.push(A[0], -.05, A[2], B[0], -.05, B[2], B[0], B[1], B[2], A[0], -.05, A[2], B[0], B[1], B[2], A[0], A[1], A[2]); }
+    const wall = new T.BufferGeometry(); wall.setAttribute("position", new T.Float32BufferAttribute(side, 3)); wall.computeVertexNormals(); G.add(new T.Mesh(wall, matt(C.dark ? "#3a3a38" : "#b9b9b2", { side: T.DoubleSide })));
+    const edge = []; for (const [a, b] of netBorder(F, n)) for (let t = 0; t < 1; t += .25) { const u = a[0] + (b[0] - a[0]) * t, v = a[1] + (b[1] - a[1]) * t; edge.push(new T.Vector3((u - .5) * W, high(u, v) + .03, (.5 - v) * W)); }
+    if (edge.length) G.add(many(new T.SphereGeometry(.055, 6, 5), edge, paint(colour)));
+    for (const kind of [0, 1]) G.add(many(new T.SphereGeometry(.12, 12, 9), P.points.filter(p => p[2] === kind).map(p => { const u = (p[0] - lo) / (hi - lo), v = (p[1] - lo) / (hi - lo); return new T.Vector3((u - .5) * W, high(u, v) + .1, (.5 - v) * W); }), matt(kind ? "#ffffff" : "#151514", kind ? { emissive: new T.Color("#ffffff"), emissiveIntensity: .25 } : {})));
+  }
+  const CAST = { network: networkCast, landscape: surfaceCast, flight: flightCast, maze: mazeCast };
 
   /* ---- camera and drawing ---- */
   let framed = "", far = 20, look = null;

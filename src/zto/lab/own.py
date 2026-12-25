@@ -23,6 +23,7 @@ from pathlib import Path as File
 
 from zto.lab.core import BudgetExhausted, Method, Param
 from zto.lab.maze import Path
+from zto.lab.methods.optimizers import measure
 
 NAME, SECONDS, PRINTED = "<your method>", 10, 4000
 
@@ -115,6 +116,9 @@ class Smooth(World):
         return list(self._problem.start)
 
     def _check(self, x):
+        return self._problem.clip(self._check_numbers(x))
+
+    def _check_numbers(self, x):
         try:
             x = [float(v) for v in x]
         except (TypeError, ValueError):
@@ -123,7 +127,7 @@ class Smooth(World):
             raise ValueError(f"a solution here is a list of {self.dim} numbers, not {len(x)}")
         if not all(map(math.isfinite, x)):
             raise ValueError(f"the solution holds something that is not a finite number: {_say(x)}")
-        return self._problem.clip(x)
+        return x
 
     def clip(self, x):
         return self._check(x)
@@ -135,6 +139,34 @@ class Smooth(World):
         length = math.hypot(*g) or 1
         self._slope = [round(-v / length, 3) for v in g[:2]]
         return list(g)
+
+
+class Weights(World):
+    """Training a network: a solution is the list of its weights."""
+
+    def __init__(self, problem, run):
+        super().__init__(problem, run)
+        self.dim, self.examples = problem.dim, len(problem.points)
+        self._queue, self._before = [], None
+
+    def _first(self):
+        return self._problem.begin(self._run.seed)
+
+    _check = Smooth._check_numbers
+
+    def slope(self, x, batch=16):
+        """Backpropagation on the next few points. They come in random order, and every point once per epoch."""
+        x, n = self._check(x), self.examples
+        batch = max(1, min(int(batch), n))
+        if len(self._queue) < batch:
+            self._queue = self.rng.sample(range(n), n)
+        chosen, self._queue = self._queue[:batch], self._queue[batch:]
+        if self._run.due:
+            move = self._before and [a - b for a, b in zip(x, self._before)]
+            measure(self._problem, self._run, x, self.start, move, self._note)
+        self._before = x
+        self._pay(lambda: self._run.spend(batch))
+        return self._problem.gradient(x, chosen)[0]
 
 
 class Places(World):
@@ -228,7 +260,7 @@ class Corridors(World):
         raise Stop("handed in a path to the exit")
 
 
-WORLDS = {"landscape": Smooth, "flight": Smooth, "tsp": Places, "harvest": Places, "maze": Corridors}
+WORLDS = {"landscape": Smooth, "network": Weights, "flight": Smooth, "tsp": Places, "harvest": Places, "maze": Corridors}
 
 
 def _say(x) -> str:

@@ -88,6 +88,40 @@ function drawSurface(g, w, h, P, R, k, colour) {
   if (best) { const [x, y] = at(best); diamond(g, x, y, 6, C.bg, colour); }
 }
 
+/* ---- a network and its points ---- */
+const SQUASH = { tanh: Math.tanh, relu: z => z > 0 ? z : 0, sigmoid: z => 1 / (1 + Math.exp(-z)) };
+function netField(P, x, n) { // the answer of the network, 0 to 1, on a grid of n by n; the same arithmetic as in network.py
+  const [lo, hi] = P.bounds, f = SQUASH[P.activation], S = P.sizes, out = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    let h = [(lo + (hi - lo) * i / (n - 1)) * P.scale[0], (lo + (hi - lo) * j / (n - 1)) * P.scale[1]], at = 0;
+    for (let l = 1; l < S.length; l++) { const next = new Array(S[l]); for (let q = 0; q < S[l]; q++) { let z = 0; for (let k = 0; k < h.length; k++) z += x[at++] * h[k]; z += x[at++]; next[q] = l < S.length - 1 ? f(z) : z; } h = next; }
+    out[j * n + i] = 1 / (1 + Math.exp(-h[0]));
+  }
+  return out;
+}
+const netAt = (F, n, u, v) => { u = Math.max(0, Math.min(n - 1.001, u * (n - 1))); v = Math.max(0, Math.min(n - 1.001, v * (n - 1))); const i = u | 0, j = v | 0, s = u - i, t = v - j; return (F[j * n + i] * (1 - s) + F[j * n + i + 1] * s) * (1 - t) + (F[(j + 1) * n + i] * (1 - s) + F[(j + 1) * n + i + 1] * s) * t; };
+function netBorder(F, n) { // where the answer is one half: a list of short pieces, in shares of the map
+  const out = [], cut = (a, b, p, q) => { const t = (.5 - a) / (b - a); return [(p[0] + (q[0] - p[0]) * t) / (n - 1), (p[1] + (q[1] - p[1]) * t) / (n - 1)]; };
+  for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+    const c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], v = c.map(([a, b]) => F[b * n + a]), hit = [];
+    for (let e = 0; e < 4; e++) { const a = v[e], b = v[(e + 1) % 4]; if ((a > .5) !== (b > .5)) hit.push(cut(a, b, c[e], c[(e + 1) % 4])); }
+    for (let e = 0; e + 1 < hit.length; e += 2) out.push([hit[e], hit[e + 1]]);
+  }
+  return out;
+}
+const netTone = v => C.dark ? 40 + 90 * v : 118 + 100 * v;
+function netPoints(g, w, h, P) {
+  const [lo, hi] = P.bounds, r = Math.max(2.6, Math.min(4.6, w / 95));
+  for (const [x, y, t] of P.points) dot(g, (x - lo) / (hi - lo) * w, (hi - y) / (hi - lo) * h, r, t ? "#fff" : "#111110", t ? "#111110" : "#fff");
+}
+function drawNetwork(g, w, h, P, R, k, colour) {
+  const n = 56, F = netField(P, R.frames[k].x, n), c = document.createElement("canvas"); c.width = c.height = n; const q = c.getContext("2d"), im = q.createImageData(n, n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = ((n - 1 - j) * n + i) * 4; im.data.fill(netTone(F[j * n + i]), o, o + 3); im.data[o + 3] = 255; }
+  q.putImageData(im, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(c, 0, 0, w, h);
+  for (const [a, b] of netBorder(F, n)) line(g, [a, b].map(p => [p[0] * w, (1 - p[1]) * h]), colour, 3);
+  netPoints(g, w, h, P);
+}
+
 /* ---- maze ---- */
 const LEVEL = {}; "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".split("").forEach((c, i) => LEVEL[c] = i / 61);
 const mazeText = P => (P.spec.text || "").replace(/\n/g, "");
@@ -189,5 +223,5 @@ function townMap(g, w, h, d, picked) {
 function drawFlight(g, w, h, P, R, k, colour) {
   townMap(g, w, h, P); const f = R.frames[k], path = f.x || carried(R, "bx", k); if (path) line(g, path.map(p => [p[0] * w / 100, p[1] * h / 100]), colour, 3);
 }
-const DRAW = { flight: drawFlight, landscape: drawSurface, maze: drawMaze, tsp: drawTour, harvest: drawHarvest };
-const ratio = P => P.kind === "maze" ? Math.min(.8, P.height / P.width) : P.kind === "landscape" ? (innerWidth < 641 ? .95 : .68) : innerWidth < 641 ? .95 : .64;
+const DRAW = { network: drawNetwork, flight: drawFlight, landscape: drawSurface, maze: drawMaze, tsp: drawTour, harvest: drawHarvest };
+const ratio = P => P.kind === "network" ? .85 : P.kind === "maze" ? Math.min(.8, P.height / P.width) : P.kind === "landscape" ? (innerWidth < 641 ? .95 : .68) : innerWidth < 641 ? .95 : .64;

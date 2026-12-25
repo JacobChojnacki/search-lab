@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from zto.lab.core import Param, method
+from zto.lab.methods import optimizers
 
 CONTINUOUS = ("landscape", "flight")
 RATE = Param("rate", "Learning rate", 1.0, 0.05, 30, log=True)
@@ -73,6 +74,26 @@ def adam(problem, run, rate=1.0, beta=0.9, beta2=0.999):
         return [-lr * scale * a / (math.sqrt(b) + 1e-12) for a, b in zip(m, v)]
 
     return _descend(problem, run, update, "stride set per axis")
+
+
+@method("nesterov", "Nesterov momentum", "gradient", CONTINUOUS,
+        "The heavy ball with a look around the corner: it brakes before the bend, not after it.",
+        (RATE, Param("beta", "Momentum", 0.9, 0, 0.99)))
+def nesterov(problem, run, rate=1.0, beta=0.9):
+    return _descend(problem, run, optimizers.nesterov(rate * _unit(problem, 0.01), beta), "speed, corrected by a look ahead")
+
+
+@method("rmsprop", "RMSprop", "gradient", CONTINUOUS,
+        "Every direction has its own gears: quiet ones shift up, loud ones shift down.",
+        (RATE, Param("memory", "Memory", 0.9, 0.5, 0.999)))
+def rmsprop(problem, run, rate=1.0, memory=0.9):
+    return _descend(problem, run, optimizers.rmsprop(rate * 0.01 * problem.span, memory), "stride set per axis")
+
+
+@method("nadam", "NAdam", "gradient", CONTINUOUS, "Adam that already leans into the next step.",
+        (RATE, Param("beta", "Momentum", 0.9, 0, 0.99)))
+def nadam(problem, run, rate=1.0, beta=0.9):
+    return _descend(problem, run, optimizers.adam(rate * 0.01 * problem.span, beta, ahead=True), "stride set per axis, one step ahead")
 
 
 @method("bfgs", "BFGS", "gradient", CONTINUOUS,

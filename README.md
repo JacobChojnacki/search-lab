@@ -29,7 +29,7 @@ spot before your looks run out, then the fog lifts and you see what both of you 
 single valley that gradient descent wins to a staircase where it cannot move at all, then random maps without end. No formulas needed,
 and any map opens in the lab with one click.
 
-## Five worlds
+## Six worlds
 
 <table>
 <tr>
@@ -46,14 +46,30 @@ and any map opens in the lab with one click.
 </tr>
 </table>
 
-The fifth is the **flight** above: six waypoints, 18 numbers, one smooth curve. Draw buildings from above, set their
+The last two are the **network** above and the **flight** at the top: six waypoints, 18 numbers, one smooth curve. Draw buildings from above, set their
 height, and let the drones find a way.
+
+## How networks learn
+
+[![Four optimizers train the same small network. The sheet twists itself around a spiral, first with RMSprop and Adam, last with plain SGD](Images/network.gif)](https://jacobchojnacki.github.io/search-lab/#network)
+
+The same network, the same first weights, the same examples in the same order. Only the rule that turns a gradient into a
+step is different: SGD, momentum, Nesterov, Adagrad, RMSprop, Adam, NAdam or AdamW. The sheet is what the network answers,
+the bars show how far the weights of each layer move per step. Backpropagation and all eight rules are plain Python, in
+[`network.py`](src/zto/lab/network.py) and [`optimizers.py`](src/zto/lab/methods/optimizers.py).
+
+* **Inputs out of scale:** one input is fifty times smaller. SGD never learns it in 20 runs, RMSprop always does.
+* **A slope that fades:** four sigmoid layers. With SGD the first layer hardly moves, with Adam every layer does. And still
+  momentum gets there in 13 of 20 runs and Adam in 9: equal strides are not everything.
+* **Adam at four rates:** ten times too high, and the network learns nothing. The same goes for the other seven, almost without exception.
+
+Draw your own points, change the layers, or write an optimizer yourself: SGD is three lines in the editor.
 
 ## Then beat them with your own
 
 ![A few lines of Python in the editor on the right, racing against gradient descent, annealing and CMA-ES on the left](Images/own_method.png)
 
-Open *Your own method* in any of the five worlds, write a few lines of Python and press Run. Your code races against the
+Open *Your own method* in any of the six worlds, write a few lines of Python and press Run. Your code races against the
 built-in methods on the same problem, for the same price: a look costs 1, a gradient costs 4, and the meter stops you when
 the budget is gone.
 
@@ -114,6 +130,7 @@ One run of a random method proves nothing, so `examples/benchmark.py` repeats ev
 |---|---|---|
 | **Flight** | Search finds the way, the gradient shapes it | Tree, then gradient: 99 to 100 % of the best known quality in all three cities. Gradient descent alone: 0 %, 71 %, 0 % |
 | **Surface** | On bumps the slope lies | Gradient descent, momentum and Adam reach the lowest point in 0 % of runs. BFGS started again and again: 75 to 100 %. Genetic algorithm: 80 to 100 % |
+| **Network** | The rate matters more than the optimizer | On the spiral all eight reach a loss of 0.1 in 85 to 100 % of runs, SGD after 6000 examples, NAdam after 1600. With ten times the rate: 0 to 10 % |
 | **Dimensions** | Gradients win when there are many | Evaluations to the bottom of a narrow bowl, CMA-ES against momentum: 122 to 626 in 2 dimensions, 3432 to 1966 in 64 |
 | **Maze** | Knowing the map beats learning it | A\* examines 110 to 225 cells. Q-learning finds the same path with its whole budget of 40 000 |
 | **Harvest** | Greed is expensive | Greedy rule: 67 to 81 % of the best known harvest. Ants: 98 to 100 % |
@@ -139,6 +156,7 @@ Tours and mazes have no slope. The lab shows four ways to get one:
 src/zto/lab/core.py        Problem, Method, Run: the effort meter and the frame recorder
 src/zto/lab/landscape.py   surfaces and the formula parser
 src/zto/lab/flight.py      3D flights: B-spline, distance to buildings, analytic gradient
+src/zto/lab/network.py     a small neural network with backpropagation
 src/zto/lab/maze.py        mazes and maze generators
 src/zto/lab/routes.py      round trips, harvest, reference solvers
 src/zto/lab/methods/       one short function per method
@@ -149,7 +167,7 @@ src/zto/lab/web/           the page: gl.js draws in 3D, draw.js in 2D, app.js do
 ```
 
 Problems and methods never see each other. They meet in a `Run`, which counts effort, remembers the best solution and
-keeps a frame for every 2.5 % more effort. That is why annealing is written once and solves all five problems, and why the
+keeps a frame for every 2.5 % more effort. That is why annealing is written once and solves all six problems, and why the
 flight could use every gradient method without a change to any of them. `examples/own_method.py` adds a new method in one
 function. Put it in `src/zto/lab/methods/` (and import it there) to have it in the lab.
 

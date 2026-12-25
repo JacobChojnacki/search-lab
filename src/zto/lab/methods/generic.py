@@ -1,11 +1,11 @@
-"""Methods that need nothing but a cost and a way to change a solution. The same code runs on all four problems."""
+"""Methods that need nothing but a cost and a way to change a solution. The same code runs on all problems."""
 from __future__ import annotations
 
 import math
 
 from zto.lab.core import Param, method
 
-ALL = ("landscape", "flight", "tsp", "harvest", "maze")
+ALL = ("landscape", "network", "flight", "tsp", "harvest", "maze")
 
 
 @method("random", "Random search", "no memory", ALL, "Throwing darts blindfolded and keeping the best throw.")

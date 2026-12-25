@@ -34,7 +34,7 @@ const Code = (() => {
   }
   function verdict() {
     const s = S[K], i = s.methods.indexOf("own"), R = s.runs[i]; if (!R) return;
-    const all = s.runs.filter(r => r && r.cost != null), slack = Math.abs(R.cost) * 2e-3 + 1e-3, ahead = R.cost == null ? all.length : all.filter(r => r !== R && r.cost < R.cost - slack).length;
+    const all = s.runs.filter(r => r && r.cost != null), slack = Math.max(1e-3, tie(R.cost)), ahead = R.cost == null ? all.length : all.filter(r => r !== R && r.cost < R.cost - slack).length;
     say(`${R.score}, after ${num(R.effort)} ${R.effort === 1 ? unit().replace("evaluations", "evaluation") : unit()}. ${ahead === 0 && all.length > 1 ? "Nobody here did better." : `${["Nobody", "One", "Two", "Three"][ahead]} of the others did better.`}`);
   }
   function run() {

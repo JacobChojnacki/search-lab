@@ -54,6 +54,47 @@ DARTS = '''def search(world, darts=20):
                 best, low = x, cost
 '''
 
+PLAIN = '''def search(world, rate=1.0, batch=16):
+    """SGD: a small step against the slope. That is all."""
+    w = world.start
+    while True:
+        g = world.slope(w, batch)
+        w = [a - rate * b for a, b in zip(w, g)]
+'''
+
+BY_HAND = '''from math import sqrt
+
+def search(world, rate=0.1, b1=0.9, b2=0.999):
+    """Adam by hand, line by line as in the paper."""
+    w = world.start
+    m = [0.0] * world.dim      # average slope
+    v = [0.0] * world.dim      # average squared slope
+    t = 0
+    while True:
+        t += 1
+        g = world.slope(w)
+        m = [b1 * a + (1 - b1) * b for a, b in zip(m, g)]
+        v = [b2 * a + (1 - b2) * b * b for a, b in zip(v, g)]
+        up = 1 - b1 ** t       # both start at zero,
+        down = 1 - b2 ** t     # so scale them up
+        w = [a - rate * (p / up) / (sqrt(q / down) + 1e-8)
+             for a, p, q in zip(w, m, v)]
+'''
+
+COOLED = '''from math import cos, pi
+
+def search(world, rate=0.3, beta=0.9):
+    """Momentum, with a rate that fades like a cosine."""
+    w = world.start
+    speed = [0.0] * world.dim
+    while True:
+        now = rate * (1 + cos(pi * world.progress)) / 2
+        g = world.slope(w)
+        speed = [beta * s + b for s, b in zip(speed, g)]
+        w = [a - now * s for a, s in zip(w, speed)]
+        world.say(f"rate {now:.3f}")
+'''
+
 HERD = '''def search(world, crowd=60):
     """Many wild paths meet, mix and get better."""
     herd = [world.random() for _ in range(crowd)]
@@ -185,6 +226,7 @@ RICH = '''def search(world):
 
 EXAMPLES = {
     "landscape": [["Roll down, then jump", SEARCH], ["A shaky compass", SHAKY], ["Only darts, no slope", DARTS]],
+    "network": [["SGD in three lines", PLAIN], ["Adam by hand", BY_HAND], ["Momentum that slows down", COOLED]],
     "flight": [["Breed the best paths", HERD], ["Shake and keep", SHAKE], ["Many starts, each rolls down", SEARCH]],
     "maze": [["Water", FLOOD], ["Follow your nose", NOSE]],
     "tsp": [["Untangle", UNTANGLE], ["Round like a clock", CLOCK]],
@@ -209,6 +251,13 @@ _SMOOTH = [
     ["world.show(group)", "", "draw many solutions at once"],
 ]
 WORDS = {
+    "network": [
+        ["world.slope(w, batch=16)", "batch", "the gradient on the next few examples, by backpropagation"],
+        ["world.cost(w)", "examples / 3", "the loss over all examples"],
+        ["world.dim", "", "number of weights"],
+        ["world.examples", "", "number of training points"],
+        *_ANY,
+    ],
     "landscape": [*_SMOOTH, *_ANY],
     "flight": [["world.cost(x)", "1", "metres flown, far more inside a building"], *_SMOOTH[1:], *_ANY],
     "maze": [

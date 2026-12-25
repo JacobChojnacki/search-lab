@@ -40,6 +40,15 @@ def on_preset(job):
     return name, key, min(1.0, quality), run["effort"]
 
 
+def on_network(job):
+    """Did the loss get below 0.1, and after how many examples? `low` and `high` misjudge the learning rate tenfold."""
+    name, key, seed = job
+    rate = next((p.default for m in methods_for("network") if m.key == key for p in m.params if p.name == "rate"), None)
+    wrong = {"low": 0.1, "high": 10}.get(name)
+    run = solve(load("spiral" if wrong else name), key, seed=seed, **({"rate": rate * wrong} if wrong else {}))
+    return name, key, float(run["solved"]), run["solvedAt"] or run["budget"]
+
+
 def on_dimension(job):
     dim, key, seed = job
     rng = random.Random(seed)
@@ -70,6 +79,13 @@ def main():
                 table.setdefault(key, {}).setdefault(name, []).append((quality, effort))
             result.setdefault(kind, {}).update({k: {n: [statistics.mean(q for q, _ in v), statistics.median(e for _, e in v)]
                                 for n, v in row.items()} for k, row in table.items()})
+        jobs = [(n, m.key, s) for n in ("spiral", "moons", "island", "squeezed", "deep", "low", "high") for m in methods_for("network")
+                for s in range(SEEDS) if m.key not in result.get("network", {}) and (n not in ("low", "high") or m.key not in ("random", "hill_climb", "annealing", "genetic"))]
+        table = {}
+        for name, key, solved, at in pool.imap_unordered(on_network, jobs, 1):
+            table.setdefault(key, {}).setdefault(name, []).append((solved, at))
+        result.setdefault("network", {}).update({k: {n: [statistics.mean(q for q, _ in v), statistics.median(a for _, a in v)]
+                            for n, v in row.items()} for k, row in table.items()})
         dims, keys = [2, 4, 8, 16, 32, 64], ["momentum", "cma_es", "hill_climb", "random"]
         table = {}
         for dim, key, at in pool.imap_unordered(on_dimension, [(d, k, s) for d in dims for k in keys for s in range(5)

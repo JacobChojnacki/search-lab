@@ -314,3 +314,94 @@ def test_the_server_only_answers_to_its_own_name():
             assert link.getresponse().status == status, host
     finally:
         server.shutdown()
+
+
+# ---- training a network ----
+
+OPTIMIZERS = ["sgd", "momentum", "nesterov", "adagrad", "rmsprop", "adam", "nadam", "adamw"]
+
+
+@pytest.mark.parametrize("name", ["spiral", "island", "deep"])
+@pytest.mark.parametrize("activation", ["tanh", "relu", "sigmoid"])
+def test_backpropagation_agrees_with_small_differences(name, activation):
+    from zto.lab.network import Network
+    base = load(name)
+    net = Network(base.points[:6], base.hidden, activation)
+    x = net.begin(5)
+    slope, loss = net.gradient(x, range(6))
+    assert loss == pytest.approx(net.cost(x))
+    for i in range(0, net.dim, 7):
+        up, down = x[:], x[:]
+        up[i] += 1e-6
+        down[i] -= 1e-6
+        assert slope[i] == pytest.approx((net.cost(up) - net.cost(down)) / 2e-6, abs=1e-7)
+
+
+def test_every_optimizer_learns_the_two_moons():
+    problem, first = load("moons"), None
+    for name in OPTIMIZERS:
+        run = solve(problem, name, seed=1)
+        assert run["solved"], name
+        first = first or run["frames"][0]
+        assert run["frames"][0]["x"] == first["x"]  # the same first weights for all
+        assert run["effort"] <= run["budget"] == problem.budget
+
+
+def test_optimizer_rules_match_the_textbook():
+    from zto.lab.methods import optimizers as o
+    # after one step momentum equals SGD, and the ones that divide by the size of the slope all move by the rate itself
+    g = [0.5, -4.0]
+    assert o.sgd(0.1)(g) == o.momentum(0.1)(g) == pytest.approx([-0.05, 0.4])
+    assert o.adagrad(0.1)(g) == o.adam(0.1)(g) == pytest.approx([-0.1, 0.1])
+    assert o.nesterov(0.1)(g) == pytest.approx([-0.095, 0.76])
+    step = o.momentum(0.1)
+    step(g)
+    assert step(g) == pytest.approx([-0.095, 0.76])  # 1 + 0.9 slopes
+    step = o.adam(0.1)
+    step([1.0])
+    m, v = (0.9 * 0.1 + 0.1 * 3) / (1 - 0.81), (0.999 * 0.001 + 0.001 * 9) / (1 - 0.999**2)
+    assert step([3.0]) == pytest.approx([-0.1 * m / math.sqrt(v)])
+
+
+def test_a_rate_per_weight_helps_when_inputs_are_out_of_scale():
+    problem = load("squeezed")
+    done = {name: sum(solve(problem, name, seed=s)["solved"] for s in range(4)) for name in ("sgd", "rmsprop")}
+    assert done["sgd"] == 0 and done["rmsprop"] == 4
+
+
+def test_the_slope_fades_through_sigmoid_layers():
+    net = load("deep")
+    slope, _ = net.gradient(net.begin(0), range(len(net.points)))
+    sizes = net.per_layer(slope)
+    assert sizes == sorted(sizes) and sizes[0] < sizes[-1] / 100
+    assert solve(net, "sgd", rate=100, batch=1)["reason"].startswith(("the weights blew up", "budget"))
+
+
+def test_network_problems_are_checked():
+    from zto.lab.network import Network
+    points = [[0, 0, 0], [1, 1, 1], [0, 1, 0], [1, 0, 1]]
+    assert Network(points).describe()["sizes"] == [2, 8, 8, 1]
+    assert Network([[100 * x, y, t] for x, y, t in points]).scale == [0.02, 0.02]
+    for wrong in (dict(points=points[:3]), dict(points=[[0, 0, 1]] * 5), dict(points=points, hidden=[]), dict(points=points, activation="step"),
+                  dict(points=[*points, [float("nan"), 0, 1]])):
+        with pytest.raises(ValueError):
+            Network(**wrong)
+
+
+def test_the_page_computes_the_same_network():
+    """draw.js repeats the forward pass in JavaScript."""
+    import shutil
+    import subprocess
+    from zto.lab.player import WEB
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    for name in ("spiral", "deep", "squeezed"):
+        net = load(name)
+        x, n = net.begin(3), 5
+        code = f"const document={{}};{(WEB / 'draw.js').read_text(encoding='utf-8')};console.log(JSON.stringify([...netField({json.dumps(net.describe())},{json.dumps(x)},{n})]))"
+        field = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+        low, high = net.bounds
+        for k, value in enumerate(field):
+            spot = [low + (high - low) * v / (n - 1) for v in (k % n, k // n)]
+            z = net._forward(net._layers(x), [spot[0] * net.scale[0], spot[1] * net.scale[1], 1.0])[1]
+            assert value == pytest.approx(1 / (1 + math.exp(-z)), abs=1e-5)

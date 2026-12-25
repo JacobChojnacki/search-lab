@@ -68,6 +68,7 @@ class Problem:
     budget = 5000
     best_method = ""
     spread = 1.0  # shrinks the first cloud of a sampler where a solution has many coupled coordinates
+    draws_best = True  # False when a frame should not carry the best solution as well
     continuous = False  # True when solutions are vectors with a `start`, a `gradient` and a `clip`
 
     def random(self, rng):
@@ -182,7 +183,7 @@ class Run:
             place = self.problem.locate(x, cost)
             if place:
                 frame["d"], frame["h"] = _short(place[0]), _short(place[1])
-        if self.best is not None and self.best is not self._shown_best:
+        if self.problem.draws_best and self.best is not None and self.best is not self._shown_best:
             frame["bx"] = self.problem.view(self.best)
             self._shown_best = self.best
         for key, value in extra.items():

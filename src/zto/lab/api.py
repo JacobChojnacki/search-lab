@@ -13,6 +13,7 @@ from zto.lab.core import METHODS, BudgetExhausted, Method, Problem, Run
 from zto.lab.flight import Flight, city
 from zto.lab.landscape import Landscape
 from zto.lab.maze import Maze, carve
+from zto.lab.network import Network, island, moons, spiral
 from zto.lab.own import build, from_file, wrap
 from zto.lab.own_examples import EXAMPLES, WORDS
 from zto.lab.presets import PRESETS, STARTERS, cities, sites
@@ -117,7 +118,7 @@ def from_spec(spec: dict) -> Problem:
             return PRESETS[kind][rest["preset"]][1]()
         except KeyError:
             raise ValueError(f"no preset '{rest['preset']}' for {kind}") from None
-    builders = {"landscape": Landscape, "flight": Flight, "maze": Maze, "tsp": Tour, "harvest": Harvest}
+    builders = {"landscape": Landscape, "network": Network, "flight": Flight, "maze": Maze, "tsp": Tour, "harvest": Harvest}
     if kind not in builders:
         raise ValueError(f"unknown kind of problem: {kind}. Use one of {', '.join(builders)}")
     return builders[kind](**rest)
@@ -187,7 +188,7 @@ def catalog() -> dict:
         info = {k: v for k, v in asdict(m).items() if k not in {"fn", "kinds"}}
         methods.setdefault(kind, []).append(info)
     presets = {kind: {key: title for key, (title, _) in group.items()} for kind, group in PRESETS.items()}
-    budgets = {"landscape": Landscape.budget, "flight": Flight.budget, "maze": Maze.budget, "tsp": Tour.budget, "harvest": Harvest.budget}
+    budgets = {"landscape": Landscape.budget, "network": Network.budget, "flight": Flight.budget, "maze": Maze.budget, "tsp": Tour.budget, "harvest": Harvest.budget}
     return {"methods": methods, "presets": presets, "starters": STARTERS, "budgets": budgets, "examples": EXAMPLES, "words": WORDS}
 
 
@@ -195,6 +196,10 @@ def _make(kind, size, seed, **options):
     if kind == "maze":
         size = min(61, max(9, int(size)))
         return carve(size, round(size * 0.66), options.get("loops", 0.08), options.get("mud", 0.0), seed)
+    if kind == "network":
+        shapes = {"spiral": spiral, "moons": moons, "island": island}
+        wide = {k: options[k] for k in ("hidden", "activation") if k in options}
+        return shapes[options.get("shape", "spiral")](min(400, max(20, int(size))), seed, title="Your points", hint="", **wide)
     if kind == "flight":
         return city(min(7, max(2, int(size))), seed, "Random city", "One tower per block, tallest in the middle.")
     if kind == "tsp":
