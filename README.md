@@ -11,7 +11,7 @@ This is an interactive lab for optimization and search, from gradient descent to
 with a 3D page on top. Draw your own maze, city or map, type your own function, and see what each method does with it.
 
 ```bash
-git clone https://github.com/JacobChojnacki/TSP && cd TSP
+git clone https://github.com/JacobChojnacki/search-lab && cd search-lab
 uv venv && uv pip install -e .
 uv run zto lab
 ```
