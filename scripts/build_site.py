@@ -24,7 +24,7 @@ def lines(records) -> str:
 
 def main(pyodide: Path, out: Path):
     (out / "py").mkdir(parents=True, exist_ok=True)
-    for name in (*SCRIPTS, "three.LICENSE.txt", "style.css", "worker.js", "benchmark.json"):
+    for name in (*SCRIPTS, "three.LICENSE.txt", "style.css", "worker.js", "benchmark.json", "tree.json"):
         shutil.copy(WEB / name, out / name)
     page = (WEB / "index.html").read_text(encoding="utf-8")
     (out / "index.html").write_text(page.replace('name="engine" content="server"', 'name="engine" content="worker"'), encoding="utf-8")

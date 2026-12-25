@@ -1,7 +1,7 @@
 "use strict";
 /* The family tree of optimizers: who came from whom, what each one changed, and what our own runs say about it. */
 const Tree = (() => {
-  const T = { on: false, open, close, layout };
+  const T = { on: false, open, close, layout, tick: now => tick(now) };
   let picked = "gd", built = false;
   const nodes = () => catalog.lineage.nodes, by = k => nodes().find(n => n.key === k);
   const kids = n => nodes().filter(c => c.parents.includes(n.key));
@@ -9,30 +9,55 @@ const Tree = (() => {
   const runs = v => Math.round(v * 20);
   const LANES = { "one rate for all": "One step size for all weights", "a rate per weight": "A step size for every weight", "whole matrices": "Whole layers at once" };
 
-  /* ---- what 20 runs per problem say about a pair ---- */
-  function compare(child, parent) {
-    const a = bench?.network?.[parent.lab], b = bench?.network?.[child.lab];
-    if (!a || !b || parent.settings || child.settings) return null;
-    const rows = Object.keys(b).filter(c => a[c]).map(c => ({ c, d: b[c][0] - a[c][0], fast: a[c][1] / b[c][1], both: a[c][0] >= .9 && b[c][0] >= .9 }));
-    const up = rows.reduce((m, x) => x.d > m.d ? x : m, { d: -9 }), down = rows.reduce((m, x) => x.d < m.d ? x : m, { d: 9 });
-    const quick = rows.filter(x => x.both).reduce((m, x) => Math.abs(Math.log(x.fast)) > Math.abs(Math.log(m.fast)) ? x : m, { fast: 1 });
-    return { a, b, up, down, quick, weight: Math.max(up.d, -down.d, Math.abs(Math.log(quick.fast)) / 4) };
+  /* ---- one sentence of evidence, for the pair and problem shown ---- */
+  function evidence(n) {
+    const v = by(n.versus), at = n.stage, a = bench?.network?.[v.lab]?.[at], b = bench?.network?.[n.lab]?.[at];
+    const say = (who1, x, who2, y, of) => `Over ${of} runs on this problem, ${who1} learned it in ${x} and ${who2} in ${y}.`;
+    let text;
+    if (a && b && !v.settings && !n.settings) {
+      if (Math.abs(b[0] - a[0]) >= .15) text = say(v.title, runs(a[0]), n.title, runs(b[0]), 20);
+      else if (a[0] >= .9 && b[0] >= .9 && Math.abs(Math.log(a[1] / b[1])) > Math.log(1.3)) { const [f, fx, s2, sx] = a[1] > b[1] ? [n, b, v, a] : [v, a, n, b]; text = `Over 20 runs both learned it; ${f.title} needed ${num(fx[1])} examples, ${s2.title} ${num(sx[1])}.`; }
+      else text = `Over 20 runs on this problem the two did about equally well.`;
+    } else if (bench?.trial?.[v.key]?.[at] && bench?.trial?.[n.key]?.[at]) text = say(v.title, bench.trial[v.key][at][0], n.title, bench.trial[n.key][at][0], 5);
+    else { const r = film?.runs; text = r ? `In this run ${v.title} ends at ${r[`${v.key}@${at}`].score.toLowerCase()} and ${n.title} at ${r[`${n.key}@${at}`].score.toLowerCase()}.` : ""; }
+    return { pair: [v, n], problem: at, text: text ? [`${text} Learned: loss below 0.1.`] : [] };
   }
-  function evidence(node) {
-    if (!node.parents.length || node.parents.includes("gd")) { // gradient descent against SGD, from the fair test's five runs
-      const g = bench?.trial?.gd?.spiral, s = bench?.trial?.sgd?.spiral;
-      return { pair: [by("gd"), by("sgd")], problem: "spiral", text: g && s ? [`With the same 30,000 examples, gradient descent took 187 steps and learned the spiral in ${g[0]} of 5 runs. SGD took 1,875 steps and learned it in ${s[0]} of 5.`] : [] };
-    }
-    const pairs = node.parents.map(by).map(p => ({ p, r: compare(node, p) })).filter(x => x.r);
-    if (!pairs.length) return { pair: [by(node.parents[0]), node], problem: "spiral", text: [] };
-    const { p, r } = pairs.reduce((m, x) => x.r.weight > m.r.weight ? x : m), out = []; let problem = null;
-    if (r.up.d >= .15) { out.push(`On ${named(r.up.c)}, ${p.title} learned in ${runs(r.a[r.up.c][0])} of 20 runs and ${node.title} in ${runs(r.b[r.up.c][0])}.`); problem = r.up.c; }
-    else if (r.quick.c && Math.abs(Math.log(r.quick.fast)) > Math.log(1.3)) {
-      const c = r.quick.c, [f, s] = r.quick.fast > 1 ? [node, p] : [p, node], fx = f === node ? r.b : r.a, sx = f === node ? r.a : r.b;
-      out.push(`Both learned ${named(c)} almost every time, but ${f.title} needed ${num(fx[c][1])} examples and ${s.title} ${num(sx[c][1])}.`); problem = c;
-    } else out.push(`In our runs ${node.title} and ${p.title} did about equally well.`);
-    if (r.down.d <= -.15) { out.push(`But on ${named(r.down.c)} it learned in ${runs(r.b[r.down.c][0])} of 20 runs, and ${p.title} in ${runs(r.a[r.down.c][0])}.`); problem = problem || r.down.c; }
-    return { pair: [p, node], problem: problem || "spiral", text: out };
+
+  /* ---- the two trainings, played side by side ---- */
+  let film = null, loading = null, show = null, clock = 0, last = 0, held = false, drawn = "";
+  const SPAN = 7, REST = 1.6; // seconds of training, then a pause on the result
+  async function reel() { if (film || loading) return loading; loading = fetch("tree.json").then(r => r.json()).then(d => film = d).catch(() => null); return loading; }
+  function play(n) {
+    show = null; drawn = ""; clock = 0;
+    if (!film) { reel().then(() => { if (picked === n.key && T.on) { play(n); pick(n.key); } }); return; }
+    const P = film.problems[n.stage], a = film.runs[`${n.versus}@${n.stage}`], b = film.runs[`${n.key}@${n.stage}`];
+    if (!P || !a || !b) return;
+    const top = Math.max(...[a, b].map(r => r.frames.at(-1).e));
+    show = { P, runs: [a, b], top, names: [by(n.versus).title, n.title] };
+  }
+  const reached = u => Math.exp(u * Math.log(show.top / 50)) * 50; // examples seen at playback point u: slow at first, as in the lab
+  const at = (R, e) => { let k = 0; while (k + 1 < R.frames.length && R.frames[k + 1].e <= e) k++; return k; };
+  function tick(now) {
+    const dt = Math.min(.1, (now - last) / 1000); last = now; if (!show || document.hidden) return;
+    if (!held) clock = calm ? SPAN : (clock + dt) % (SPAN + REST);
+    const e = reached(Math.min(1, clock / SPAN)), ks = show.runs.map(R => at(R, e)), key = ks.join() + (held ? "h" : "") + C.dark;
+    if (key === drawn) return; drawn = key;
+    document.querySelectorAll("#reel canvas.sheet").forEach((cv, i) => {
+      const [g, w, h] = fit(cv, 1), R = show.runs[i], f = R.frames[ks[i]];
+      drawNetwork(g, w, h, show.P, R, ks[i], C.m[i]);
+      cv.parentElement.querySelector(".now").textContent = `${f.c >= 100 ? "loss far too high" : `loss ${+f.c.toPrecision(2)}`}${f.ok != null ? `, ${Math.round(100 * f.ok)}% right` : ""}`;
+    });
+    curve(e, ks);
+    $("reelclock").textContent = `${num(e)} examples seen`;
+  }
+  function curve(e, ks) { // loss of both against examples seen, both axes logarithmic
+    const cv = $("reelcurve"), [g, w, h] = fit(cv, .3), lo = 1e-4, hi = 1, x0 = 50, pad = 4;
+    const X = v => pad + Math.log(Math.max(x0, v) / x0) / Math.log(show.top / x0) * (w - 2 * pad), Y = v => pad + Math.log(hi / Math.min(hi, Math.max(lo, v))) / Math.log(hi / lo) * (h - 2 * pad);
+    g.fillStyle = C.plane; g.fillRect(0, 0, w, h); g.strokeStyle = C.rule; g.lineWidth = 1;
+    for (const v of [1e-1, 1e-2, 1e-3]) { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(w, Y(v)); g.stroke(); }
+    g.fillStyle = C.soft; g.font = '12px "Hanken Grotesk",sans-serif'; g.fillText("loss 0.1", 6, Y(.1) - 4);
+    show.runs.forEach((R, i) => line(g, R.frames.slice(0, ks[i] + 1).map(f => [X(f.e), Y(f.c)]), C.m[i], 2.5));
+    line(g, [[X(e), 0], [X(e), h]], C.ink, 1);
   }
 
   /* ---- buttons that lead into the lab ---- */
@@ -54,7 +79,7 @@ const Tree = (() => {
       const b = el("button", { className: "tnode", onclick: () => pick(n.key, true) }, el("b", { textContent: n.title }), el("span", { textContent: `${n.year} · ${n.short}` }));
       b.dataset.key = n.key; box.append(b);
     }
-    $("treeintro").textContent = "Every optimizer answers one question. The slope says which way is down: how far should each weight step, and in exactly which direction? Each one below fixed a problem of the one before it, and sometimes brought a new one. Pick one to see what it changed, watch it race its parent, or start your own from its code.";
+    $("treeintro").textContent = "Click an optimizer to watch it train, next to the one it improved on. Each fixed a problem of an older one.";
     built = true;
   }
   function layout() {
@@ -86,27 +111,32 @@ const Tree = (() => {
   }
   const lines = code => new Set((code || "").split("\n").map(l => l.trim()).filter(Boolean));
   function pick(key, tapped) {
-    picked = key; const n = by(key), ev = evidence(n), box = $("node"); mark(); save();
+    picked = key; const n = by(key), ev = evidence(n), box = $("node"), v = by(n.versus); mark(); save();
     const link = k => el("button", { className: "chip", textContent: by(k).title, onclick: () => pick(k, true) });
-    const section = (head, ...body) => [el("h4", { textContent: head }), ...body];
     const older = new Set(n.parents.flatMap(k => [...lines(by(k).code)])), code = n.code || by("muon").code;
     const pre = el("pre"); (n.code || "").replace(/\n+$/, "").split("\n").forEach(l => pre.append(el("span", { className: older.size && l.trim() && !older.has(l.trim()) ? "new" : "", textContent: l || " " })));
-    const [a, b] = ev.pair, other = a === n ? b : a;
+    const screen = (who, i) => el("figure", { className: "screen" }, el("figcaption", {}, el("i", { style: `background:var(--m${i})` }), who), el("canvas", { className: "sheet", ariaLabel: `${who} training` }), el("p", { className: "now" }));
     box.replaceChildren(
       el("h3", { textContent: n.title }),
       el("p", { className: "meta", textContent: `${n.year} · ${n.who}` }),
       el("p", { className: "short", textContent: n.short }),
-      ...(n.parents.length || kids(n).length ? [el("p", { className: "links" }, ...(n.parents.length ? ["Comes from ", ...n.parents.map(link)] : []), ...(kids(n).length ? [n.parents.length ? " · Led to " : "Led to ", ...kids(n).map(n => link(n.key))] : []))] : []),
-      ...section(n.parents.length ? "What it fixed" : "The idea", el("p", { textContent: n.fixed })),
-      ...section("Picture it", el("p", { textContent: n.picture })),
-      ...section("In our tests", ...ev.text.map(t => el("p", { textContent: t })), el("p", { className: "small", textContent: n.parents.length && !n.parents.includes("gd") ? "Learned means the loss fell below 0.1 within 30,000 examples. Each run starts from other first weights." : "Five runs, each from other first weights." })),
-      ...section("Watch out", el("p", { textContent: n.careful })),
-      ...section("It remembers", el("p", { textContent: n.remembers })),
+      el("div", { id: "reel", title: "Click to pause", onclick: () => { held = !held; drawn = ""; } },
+        el("div", { className: "pair" }, screen(v.title, 0), screen(n.title, 1)),
+        el("canvas", { id: "reelcurve", ariaLabel: "Loss of both against examples seen" }),
+        el("p", { className: "small" }, el("span", { id: "reelclock" }), ` · on “${catalog.presets.network[n.stage]}”. Pale: the network says light. Dark: it says dark. The line is where it cannot decide. Click to pause.`)),
+      el("p", { className: "picture", textContent: n.picture }),
+      ...ev.text.map(t => el("p", { className: "small", textContent: t })),
       el("div", { className: "acts" },
-        el("button", { className: "go", textContent: `Watch it against ${other.title}`, onclick: () => watch(ev) }),
+        el("button", { className: "go", textContent: "Open both in the lab", onclick: () => watch(ev) }),
         el("button", { textContent: n.code ? "Start your own from this" : "Start your own from Muon", onclick: () => startFrom(code, `Started from ${n.code ? n.title : "Muon"}. Change a line, press Run, then test it on all five problems.`) })),
-      ...(n.code ? section(n.parents.length ? `The rule in code, new lines compared with ${n.parents.map(k => by(k).title).join(" and ")} marked` : "The rule in code", pre)
-        : section("The rule", el("p", { textContent: "Momentum as in Muon; then every singular value s of the layer's momentum becomes s divided by the square root of s squared plus tau squared, where tau is the edge of the noise measured from the two halves of the batch. Far above the noise this is Muon, deep in it a plain SGD step. It needs more than the editor offers, so start from Muon." }))));
+      el("details", { className: "more" }, el("summary", { textContent: n.parents.length ? "Why it exists, what to watch out for, its code" : "The idea, what to watch out for, its code" }),
+        ...(n.parents.length || kids(n).length ? [el("p", { className: "links" }, ...(n.parents.length ? ["Comes from ", ...n.parents.map(link)] : []), ...(kids(n).length ? [n.parents.length ? " · Led to " : "Led to ", ...kids(n).map(c => link(c.key))] : []))] : []),
+        el("h4", { textContent: n.parents.length ? "What it fixed" : "The idea" }), el("p", { textContent: n.fixed }),
+        el("h4", { textContent: "Watch out" }), el("p", { textContent: n.careful }),
+        el("h4", { textContent: "It remembers" }), el("p", { textContent: n.remembers }),
+        ...(n.code ? [el("h4", { textContent: n.parents.length ? `The rule in code, new lines compared with ${n.parents.map(k => by(k).title).join(" and ")} marked` : "The rule in code" }), pre]
+          : [el("h4", { textContent: "The rule" }), el("p", { textContent: "Momentum as in Muon; then every singular value s of the layer's momentum becomes s divided by the square root of s squared plus tau squared, where tau is the edge of the noise measured from the two halves of the batch. Far above the noise this is Muon, deep in it a plain SGD step." })])));
+    held = false; play(n);
     if (tapped && $("treemap").classList.contains("list")) box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   }
 
@@ -114,7 +144,7 @@ const Tree = (() => {
     if (!catalog?.lineage) return;
     Game.close(); T.on = true; document.body.classList.add("reading"); $("tree").hidden = false;
     document.querySelectorAll("#tabs a").forEach(a => a.id === "treetab" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-    if (!built) build(); layout(); pick(by(picked) ? picked : "gd"); save();
+    if (!built) build(); reel(); layout(); pick(by(picked) ? picked : "gd"); save();
   }
   function close() { if (!T.on) return; T.on = false; document.body.classList.remove("reading"); $("tree").hidden = true; }
   return T;

@@ -449,6 +449,7 @@ def test_the_family_tree_holds_together():
         assert n["lab"] in methods and n["family"] in FAMILIES
         assert all(p in keys and keys[p]["year"] < n["year"] for p in n["parents"])
         assert all(n[f] for f in ("short", "fixed", "picture", "remembers", "careful"))
+        assert n["versus"] in keys and n["stage"] in PRESETS["network"]
         if n["code"]:
             assert max(map(len, n["code"].split("\n"))) <= 64
 
@@ -461,6 +462,17 @@ def test_the_code_in_the_tree_is_the_optimizer_itself(key):
     mine = solve(load("moons"), build(node["code"]), budget=4000, seed=2)
     theirs = solve(load("moons"), node["lab"], budget=4000, seed=2, **node.get("settings", {}))
     assert mine["cost"] == pytest.approx(theirs["cost"], rel=1e-9, abs=1e-12)
+
+
+def test_the_recorded_trainings_match_the_tree():
+    from zto.lab.lineage import NODES
+    from zto.lab.player import WEB
+    film = json.loads((WEB / "tree.json").read_text(encoding="utf-8"))
+    for n in NODES:
+        assert n["stage"] in film["problems"]
+        for k in (n["key"], n["versus"]):
+            run = film["runs"][f"{k}@{n['stage']}"]
+            assert len(run["frames"]) >= 20 and all(len(f["x"]) == load(n["stage"]).dim for f in run["frames"])
 
 
 def test_simplified_muon_learns_and_layers_round_trip():

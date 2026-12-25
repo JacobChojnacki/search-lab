@@ -131,7 +131,7 @@ function refresh() { shown = []; charts(); score(); paint(); }
 
 /* ---- playback ---- */
 function tick(now) {
-  if (Tree.on) { lastTick = now; return requestAnimationFrame(tick); }
+  if (Tree.on) { lastTick = now; Tree.tick(now); return requestAnimationFrame(tick); }
   if (Game.on || !S[K]) { lastTick = now; Game.tick(now); return requestAnimationFrame(tick); }
   const dt = Math.min(.1, (now - lastTick) / 1000); lastTick = now;
   const live = runs().some(Boolean), space = live && solid() && !document.hidden && stageSeen;
