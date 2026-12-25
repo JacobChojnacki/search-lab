@@ -17,7 +17,8 @@ class Population():
         self.mutation_rate = initial_mut_rate
 
     def fitness(self, chromosome):
-        return sum([self.adjacency_mat[chromosome[i], chromosome[i + 1]] for i in range(len(chromosome) - 1)])
+        # i - 1 wraps around, so the way back to the first city is counted
+        return sum([self.adjacency_mat[chromosome[i - 1], chromosome[i]] for i in range(len(chromosome))])
 
     def evaluate(self):
         distances = np.asarray([self.fitness(chromosome) for chromosome in self.bag])
@@ -61,15 +62,17 @@ class Population():
 
                 if uniform:
                     parent1, parent2 = self.parents[np.random.randint(count, size=2), :]
-                    child = [parent1[i] if np.random.rand() < 0.5 else parent2[i] for i in range(size)]
+                    kept = [city if np.random.rand() < 0.5 else None for city in parent1]
+                    missing = (city for city in parent2 if city not in kept)  # each city exactly once
+                    child = [next(missing) if city is None else city for city in kept]
                     children.append(child)
 
         return children
 
 
-    def mutate(self, p_mut=0.1, inversion=True, insertion=False, scramble=False):
+    def mutate(self, p_mut=0.1, p_cross=0.8, inversion=True, insertion=False, scramble=False):
         next_bag = []
-        children = self.crossover(p_cross=0)  # Perform mutations on crossover offspring
+        children = self.crossover(p_cross=p_cross)  # Perform mutations on crossover offspring
         for child in children:
             if np.random.rand() < p_mut:
                 if inversion:
