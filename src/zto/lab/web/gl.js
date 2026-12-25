@@ -150,17 +150,17 @@ const GL = (() => {
   let framed = "", far = 20, look = null;
   function place(az, tilt) { camera.position.set(Math.sin(tilt) * Math.sin(az), Math.cos(tilt), Math.sin(tilt) * Math.cos(az)).multiplyScalar(far / view.zoom).add(look); camera.lookAt(look); camera.updateMatrixWorld(); camera.updateProjectionMatrix(); }
   function aim(w, h, S) { // move back or closer until the whole block just fits, then sway around that point
-    const tilt = S.kind === "maze" ? Math.min(view.tilt, .8) : view.tilt, key = [w, h, view.az, tilt, S.kind, S.size].join(); camera.aspect = w / h;
+    const v0 = S.view || view, tilt = S.kind === "maze" ? Math.min(v0.tilt, .8) : v0.tilt, key = [w, h, v0.az, tilt, S.kind, S.size, S.top].join(); camera.aspect = w / h;
     if (framed !== key) {
-      const [x, z] = S.size.map(v => v / 2), top = S.kind === "maze" ? .5 : S.kind === "flight" ? 4.4 : 2.1, low = S.kind === "maze" ? 0 : -.3, corners = []; for (const i of [-x, x]) for (const j of [low, top]) for (const k of [-z, z]) corners.push([i, j, k]);
+      const [x, z] = S.size.map(v => v / 2), top = S.top || (S.kind === "maze" ? .5 : S.kind === "flight" ? 4.4 : 2.1), low = S.kind === "maze" ? 0 : -.3, corners = []; for (const i of [-x, x]) for (const j of [low, top]) for (const k of [-z, z]) corners.push([i, j, k]);
       look = new T.Vector3(0, .5, 0); far = 24; const v = new T.Vector3(), up = new T.Vector3();
       for (let n = 0; n < 7; n++) {
-        place(view.az, tilt); let wide = 0, hi = -9, lo = 9; for (const c of corners) { v.set(...c).project(camera); wide = Math.max(wide, Math.abs(v.x)); hi = Math.max(hi, v.y); lo = Math.min(lo, v.y); }
+        place(v0.az, tilt); let wide = 0, hi = -9, lo = 9; for (const c of corners) { v.set(...c).project(camera); wide = Math.max(wide, Math.abs(v.x)); hi = Math.max(hi, v.y); lo = Math.min(lo, v.y); }
         look.addScaledVector(up.setFromMatrixColumn(camera.matrixWorld, 1), (hi + lo) / 2 * far * Math.tan(T.MathUtils.degToRad(15))); far *= Math.max(wide / .95, (hi - lo) / 2 / .95);
       }
       framed = key;
     }
-    place(view.az + view.sway, tilt);
+    place(v0.az + v0.sway, tilt);
   }
   function draw(g, w, h, kind, P, run, k, colour, i, seconds) {
     const S = set(kind, P); let c = casts[i];
@@ -168,14 +168,18 @@ const GL = (() => {
     const d = c.group.userData.drone;
     if (d) { const p = d.userData.path, u = (seconds / 4.5 % 1) * (p.length - 1), a = u | 0, q = p[a].clone().lerp(p[Math.min(p.length - 1, a + 1)], u - a); q.y += .12; d.position.copy(q); }
     S.scene.add(c.group);
+    shoot(g, w, h, S); S.scene.remove(c.group);
+  }
+  function shoot(g, w, h, S) {
     const dpr = Math.min(2, devicePixelRatio || 1), W2 = Math.round(w * dpr), H2 = Math.round(h * dpr); if (R.domElement.width !== W2 || R.domElement.height !== H2) R.setSize(W2, H2, false);
-    aim(w, h, S); R.setClearColor(0, 0); R.render(S.scene, camera); S.scene.remove(c.group);
+    aim(w, h, S); R.setClearColor(0, 0); R.render(S.scene, camera);
     g.fillStyle = C.plane; g.fillRect(0, 0, w, h); g.drawImage(R.domElement, 0, 0, w, h);
   }
+  function hit(u, v, w, h, S, mesh) { aim(w, h, S); ray.setFromCamera(new T.Vector2(u * 2 - 1, 1 - v * 2), camera); return ray.intersectObject(mesh)[0]?.point; }
   function pick(u, v, w, h) { // where a click on a panel lands: a point of the surface, or a cell of the maze
     if (!stage?.pick) return null; aim(w, h, stage); camera.updateMatrixWorld(); ray.setFromCamera(new T.Vector2(u * 2 - 1, 1 - v * 2), camera);
     const hit = ray.intersectObject(stage.pick)[0]; if (!hit) return null; const x = hit.point.x / stage.size[0] + .5, z = hit.point.z / stage.size[1] + .5;
     return [Math.min(.9999, Math.max(0, x)), Math.min(.9999, Math.max(0, z))];
   }
-  return { ready, draw, pick, view, flying: () => casts.some(c => c?.group.userData.drone) };
+  return { ready, draw, pick, view, kit: { W, paint, matt, tube, light, drop, shoot, hit }, flying: () => casts.some(c => c?.group.userData.drone) };
 })();

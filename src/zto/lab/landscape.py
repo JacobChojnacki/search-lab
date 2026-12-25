@@ -70,7 +70,7 @@ class Landscape(Problem):
         self.name, self.expr, self.dim = name, expr, dim
         if expr:
             low, high = bounds or (-5, 5)
-            self.title, self.f, self.hint = expr, compile_expression(expr), "Your own function."
+            self.title, self.f, self.hint = expr if len(expr) < 70 else "Your own surface", compile_expression(expr), "Your own function."
             start, self.optimum = start or (low + 0.8 * (high - low), low + 0.75 * (high - low)), None
         else:
             self.title, self.f, low, high, default, self.optimum, self.hint = LANDSCAPES[name]

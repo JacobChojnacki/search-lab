@@ -13,12 +13,36 @@
 <header>
   <h1>Search lab</h1>
   <nav id="tabs" aria-label="Kind of problem">
-    <a href="#surface">Surface</a><a href="#flight">Flight</a><a href="#maze">Maze</a><a href="#tour">Round trip</a><a href="#harvest">Harvest</a>
+    <a href="#game" id="gametab">Play</a><a href="#surface">Surface</a><a href="#flight">Flight</a><a href="#maze">Maze</a><a href="#tour">Round trip</a><a href="#harvest">Harvest</a>
   </nav>
   <p id="engine" role="status"></p>
 </header>
 
 <main>
+  <section class="arena" id="arena" aria-label="Game" hidden>
+    <div class="field">
+      <div class="labs seg" id="levels" aria-label="Levels"></div>
+      <div class="about"><h2 id="gtitle"></h2><p id="gstory"></p></div>
+      <canvas id="fog" tabindex="0" role="application" aria-label="Map under fog. Move the ring with the arrow keys, press Enter to look."></canvas>
+      <p id="tell" role="status"></p>
+    </div>
+    <div class="side">
+      <p class="left"><b id="left"></b> <span id="leftword"></span></p>
+      <div class="shaft" id="shaft">
+        <div class="lane"><span class="who"><i style="background:var(--m1)"></i>You</span><div class="well"><b class="drop" id="mine" style="background:var(--m1)"></b><span class="deep" id="minem"></span></div></div>
+        <div class="lane"><span class="who"><i style="background:var(--m0)"></i><span id="rname"></span></span><div class="well"><b class="drop" id="its" style="background:var(--m0)"></b><span class="deep" id="itsm"></span></div></div>
+        <span class="floor" id="floor" hidden></span>
+      </div>
+      <div id="end" hidden>
+        <h2 id="verdict"></h2>
+        <p id="stars" role="img"></p>
+        <p id="lesson"></p>
+        <button id="next" class="go"></button>
+        <div class="row"><button id="again">Try again</button><button id="tolab">Open this map in the lab</button></div>
+      </div>
+      <div class="seg" id="thick" role="group" aria-label="Fog"></div>
+    </div>
+  </section>
   <div class="top">
   <section class="stage" aria-label="Methods at work">
     <div class="about"><h2 id="title"></h2><p id="hint"></p></div>
@@ -71,6 +95,7 @@
 <script src="three.min.js"></script>
 <script src="draw.js"></script>
 <script src="gl.js"></script>
+<script src="game.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

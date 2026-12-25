@@ -195,3 +195,31 @@ def test_a_new_city_gets_a_reference_and_bad_ones_are_refused():
 def test_learning_rate_can_be_too_high():
     assert solve(load("bowl"), "gradient", rate=6)["solved"]
     assert solve(load("bowl"), "gradient", rate=24)["cost"] > 100
+
+
+# ---- the game ----
+
+def _deepest(play, crowd=True):
+    from zto.lab.game import height
+    spots = [p for step in play["path"] for p in (step.get("p") or [step["x"]])]
+    return 1 - min(height(play, *p) for p in spots)
+
+
+def test_the_levels_teach_what_they_say():
+    from zto.lab.game import LEVELS, level
+    plays = [level(n) for n in range(len(LEVELS))]
+    assert _deepest(plays[0]) > 0.98 and _deepest(plays[1]) > 0.98  # the ball reaches the bottom of a single valley
+    assert _deepest(plays[2]) < 0.7  # and is caught by the shallow one
+    assert len({tuple(step["x"]) for step in plays[3]["path"]}) == 1  # flat steps: it never moves
+    assert _deepest(plays[4]) > 0.98  # the crowd finds the deepest of six
+    for play in plays:
+        assert len(play["path"]) == play["turns"] + 1 and len(play["grid"]) == play["cells"] ** 2
+        assert min(play["grid"]) <= 3 and max(play["grid"]) == 999
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_random_game_maps_are_complete(seed):
+    answer = json.loads(handle(json.dumps({"op": "game", "seed": seed})), parse_constant=pytest.fail)["ok"]
+    assert len(answer["path"]) == answer["turns"] + 1 and min(answer["grid"]) <= 3
+    assert all(-5 <= v <= 5 for step in answer["path"] for v in step["x"])
+    assert load(answer["spec"]).describe()["spec"]["expr"] == answer["spec"]["expr"]

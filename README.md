@@ -20,6 +20,15 @@ uv venv && uv pip install -e .
 uv run zto lab
 ```
 
+## First, play against it
+
+[![You and gradient descent search the same map in the fog. The ball rolls into the first valley and stays there](Images/game.gif)](https://jacobchojnacki.github.io/search-lab/#game)
+
+A map lies under fog. One click is one look, and with every look a real method takes one step next to you. Find the deepest
+spot before your looks run out, then the fog lifts and you see what both of you missed. Five short levels, from a
+single valley that gradient descent wins to a staircase where it cannot move at all, then random maps without end. No formulas needed,
+and any map opens in the lab with one click.
+
 ## Five worlds
 
 <table>

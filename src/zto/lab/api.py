@@ -205,6 +205,10 @@ def handle(request: str) -> str:
             answer = _make(ask["kind"], ask["size"], ask.get("seed", 0), **ask.get("options", {})).describe()
         elif op == "parse":
             answer = load(ask["text"]).describe()
+        elif op == "game":
+            from zto.lab.game import LEVELS, level, random_level  # the game is built on `solve`
+
+            answer = {"levels": [level(n) for n in range(len(LEVELS))]} if ask.get("seed") is None else random_level(int(ask["seed"]))
         elif op == "solve":
             problem = _cached(ask["problem"])
             budget = min(200_000, int(ask.get("budget") or problem.budget))

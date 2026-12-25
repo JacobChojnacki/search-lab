@@ -54,3 +54,17 @@ body.replay aside,body.replay nav,body.replay .panel details{display:none}body.r
 @media(max-width:640px){.panel header{flex-wrap:wrap}.panel header select{flex:1 1 60px}nav{gap:2px}nav a{padding:9px 8px;font-size:15px}.panel .note{white-space:normal;min-height:2.8em}.panel select{font-size:16px;padding:0}.charts{grid-template-columns:minmax(0,1fr)}.panels{gap:18px 12px}.panel .picture{display:none}aside{display:flex}#back,#ahead,#speed{display:none}.transport>*{flex:none}.transport #time{flex:1 1 60px;width:auto}.transport #speed{width:104px}#spent{min-width:0}#engine{margin-left:0}
 #matrix td,#matrix th{padding:6px 5px;font-size:13px}#matrix th:first-child{position:sticky;left:0;background:var(--bg);width:36vw;white-space:normal}
 .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0 3px 9em}.stack td::before{content:attr(data-l);float:left;width:8.5em;margin-left:-9em;color:var(--soft);font-size:14px}}
+/* the game */
+body.playing main>*:not(.arena){display:none}
+.arena{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px 32px}
+.arena canvas{display:block;width:100%;background:var(--plane);cursor:crosshair;touch-action:pan-y}
+#levels button span{font-size:13px;letter-spacing:.02em}#levels button:disabled{color:var(--soft);cursor:default;border-color:var(--rule)}#next:disabled{opacity:.5;cursor:default}
+#tell{margin-top:10px;font-weight:600;min-height:1.5em}
+.side{display:flex;flex-direction:column;gap:16px;align-self:start}.left{color:var(--soft);min-height:42px;display:flex;align-items:baseline;gap:8px}.left b{font-size:34px;line-height:1.2;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}.left b:empty{display:none}
+.shaft{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:14px;font-variant-numeric:tabular-nums;--h:250px;--head:32px}
+.who{display:flex;align-items:center;gap:7px;height:var(--head);font-weight:600;white-space:nowrap}.who i{flex:none;width:11px;height:11px;border-radius:50%}
+.well{position:relative;height:var(--h);background:var(--plane)}.drop{position:absolute;inset:0 0 auto;height:0;transition:height .6s cubic-bezier(.3,.7,.3,1)}.deep{position:absolute;left:0;right:0;text-align:center;font-size:20px;font-weight:600;padding-top:3px;transition:top .6s cubic-bezier(.3,.7,.3,1)}.deep.in{margin-top:-36px;color:#111110}
+.floor{position:absolute;left:0;right:0;top:calc(var(--head) + var(--h)*var(--y));border-top:3px solid var(--ink);font-size:14px;font-weight:600;padding-top:4px;text-align:center;white-space:nowrap}
+#end{display:grid;gap:10px}#stars{font-size:30px;line-height:1;letter-spacing:.06em}.row{display:grid;gap:8px}
+@media(max-width:1000px){.arena{grid-template-columns:minmax(0,1fr)}.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 28px;align-self:auto}.left,#thick{grid-column:1/-1}#end{grid-column:2}}
+@media(max-width:640px){.side{grid-template-columns:minmax(0,1fr)}#end{grid-column:1;grid-row:1}.shaft{--h:150px}.labs.seg#levels button{padding:0 9px}.left{min-height:0}#levels .open{display:none}#levels{gap:4px}body.playing #engine{display:none}.arena{gap:10px}}

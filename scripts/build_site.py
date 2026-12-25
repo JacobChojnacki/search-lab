@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from zto.lab.api import STARTERS, catalog, compare, load  # noqa: E402
+from zto.lab.api import STARTERS, catalog, compare, handle, load  # noqa: E402
 from zto.lab.player import SCRIPTS, WEB  # noqa: E402
 
 
@@ -29,6 +29,7 @@ def main(pyodide: Path, out: Path):
     page = (WEB / "index.html").read_text(encoding="utf-8")
     (out / "index.html").write_text(page.replace('name="engine" content="server"', 'name="engine" content="worker"'), encoding="utf-8")
     (out / "catalog.json").write_text(json.dumps(catalog()), encoding="utf-8")
+    (out / "game.json").write_text(json.dumps(json.loads(handle('{"op":"game"}'))["ok"], separators=(",", ":")), encoding="utf-8")
     for kind in STARTERS:  # the page opens with these recordings while Python is loading
         first = "rastrigin" if kind == "landscape" else next(iter(catalog()["presets"][kind]))
         (out / f"start-{kind}.json").write_text(compare(load(first)).to_json(), encoding="utf-8")
