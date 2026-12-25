@@ -54,7 +54,7 @@ const label = (R, i) => R.title + (setting(i) ? `, ${setting(i)}` : "");
 const solid = () => K === "flight" || (K !== "tsp" && K !== "harvest" && !S[K].flat); // drawn in 3D?
 
 function save() {
-  const keep = { tab: Game.on ? "game" : K, kinds: Object.fromEntries(Object.entries(S).map(([k, s]) => [k, { spec: s.spec, methods: s.methods, params: s.params, budget: s.budget, seed: s.seed, flat: s.flat, code: s.code }])), coding: Code.open };
+  const keep = { tab: Game.on ? "game" : Tree.on ? "optimizers" : K, kinds: Object.fromEntries(Object.entries(S).map(([k, s]) => [k, { spec: s.spec, methods: s.methods, params: s.params, budget: s.budget, seed: s.seed, flat: s.flat, code: s.code }])), coding: Code.open };
   try { localStorage.setItem("search-lab-2", JSON.stringify(keep)); } catch { /* storage is optional */ }
 }
 function restore() { try { return JSON.parse(localStorage.getItem("search-lab-2")) || {}; } catch { return {}; } }
@@ -70,7 +70,7 @@ function buildPanels() {
       group.append(...list.filter(m => m.family === family).map(m => el("option", { value: m.key, textContent: m.title }))); pick.append(group);
     }
     pick.value = s.methods[i];
-    pick.onchange = () => { s.methods[i] = pick.value; s.params[i] = {}; s.runs[i] = null; s.failed[i] = null; s.lab = null; labs(); knobs(i); if (pick.value === "own") Code.show(true); solve([i]); };
+    pick.onchange = () => { s.methods[i] = pick.value; s.params[i] = {}; s.runs[i] = null; s.failed[i] = null; s.lab = s.note = null; labs(); knobs(i); if (pick.value === "own") Code.show(true); solve([i]); };
     const card = el("article", { className: "panel" });
     card.style.setProperty("--c", `var(--m${i % 4})`);
     const head = el("header"); head.append(el("span", { className: "badge", textContent: LETTER[i] || i + 1 }), pick, el("span", { className: "set" }));
@@ -131,6 +131,7 @@ function refresh() { shown = []; charts(); score(); paint(); }
 
 /* ---- playback ---- */
 function tick(now) {
+  if (Tree.on) { lastTick = now; return requestAnimationFrame(tick); }
   if (Game.on || !S[K]) { lastTick = now; Game.tick(now); return requestAnimationFrame(tick); }
   const dt = Math.min(.1, (now - lastTick) / 1000); lastTick = now;
   const live = runs().some(Boolean), space = live && solid() && !document.hidden && stageSeen;
@@ -141,7 +142,7 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 function paint() {
-  const s = S[K]; if (Game.on || !s || !s.P) return;
+  const s = S[K]; if (Game.on || Tree.on || !s || !s.P) return;
   const e = effortAt(clock);
   $("play").classList.toggle("paused", !playing); $("play").ariaLabel = playing ? "Pause" : "Play";
   $("time").value = clock * 1000; $("spent").textContent = `${num(e)} ${unit()}`;
@@ -318,7 +319,7 @@ function dimensions() {
 /* ---- editor ---- */
 const Edit = { tool: null, drag: null };
 const editable = () => { const s = S[K]; return s.draft || (s.draft = structuredClone(s.P.spec)); };
-function commit(now) { S[K].lab = null; labs(); // the drawing changed: remember it for undo, then solve once the hand rests
+function commit(now) { S[K].lab = S[K].note = null; labs(); // the drawing changed: remember it for undo, then solve once the hand rests
   const s = S[K];
   if (K !== "landscape" && s.spec.preset) Object.assign(s.draft, { title: { network: "Your points", flight: "Your city", maze: "Your maze", tsp: "Your cities", harvest: "Your sites" }[K], hint: "" });
   s.spec = structuredClone(s.draft); $("preset").value = ""; clearTimeout(commit.wait); commit.wait = setTimeout(() => solve([0, 1, 2, 3], true), now ? 0 : 450);
@@ -498,13 +499,13 @@ const LABS = {
 function labs() {
   $("labs").replaceChildren(...(REPLAY ? [] : [el("span", { textContent: "Try" })]), ...(REPLAY ? [] : LABS[K]).map((lab, n) => {
     const [title, , preset, methods, params] = lab, b = el("button", { textContent: title, ariaPressed: String(S[K].lab === n) });
-    b.onclick = () => { const s = S[K]; s.lab = n; s.draft = null; s.spec = { kind: K, preset }; s.methods = [...methods]; s.params = structuredClone(params || [{}, {}, {}, {}]); s.budget = catalog.budgets[K]; s.failed = []; buildPanels(); labs(); $("budget").value = s.budget; $("preset").value = preset; solve([0, 1, 2, 3], true).then(() => { if (s === S[K] && s.P.spec) { s.draft = null; buildFields(); drawEditor(); } }); };
+    b.onclick = () => { const s = S[K]; s.lab = n; s.note = null; s.draft = null; s.spec = { kind: K, preset }; s.methods = [...methods]; s.params = structuredClone(params || [{}, {}, {}, {}]); s.budget = catalog.budgets[K]; s.failed = []; buildPanels(); labs(); $("budget").value = s.budget; $("preset").value = preset; solve([0, 1, 2, 3], true).then(() => { if (s === S[K] && s.P.spec) { s.draft = null; buildFields(); drawEditor(); } }); };
     return b;
   }), ...(REPLAY ? [] : [el("button", { textContent: "Your own method", onclick: () => Code.show(true) })]));
 }
-function about() { const P = S[K].P; $("title").textContent = P.title; $("hint").textContent = (S[K].lab != null && LABS[K][S[K].lab][1]) || P.hint || ""; const flat = !solid() || !GL.ready(); $("key").textContent = [KEY[K][flat ? 1 : 0] || KEY[K][0], !flat && "Drag a panel to turn all four.", !REPLAY && TOUCH[K]].filter(Boolean).join(" "); $("flat").hidden = !(K === "landscape" || K === "maze" || K === "network"); $("flat").textContent = S[K].flat ? "3D" : "2D"; $("flat").ariaLabel = S[K].flat ? "Show in 3D" : "Show flat"; }
+function about() { const P = S[K].P; $("title").textContent = P.title; $("hint").textContent = S[K].note || (S[K].lab != null && LABS[K][S[K].lab][1]) || P.hint || ""; const flat = !solid() || !GL.ready(); $("key").textContent = [KEY[K][flat ? 1 : 0] || KEY[K][0], !flat && "Drag a panel to turn all four.", !REPLAY && TOUCH[K]].filter(Boolean).join(" "); $("flat").hidden = !(K === "landscape" || K === "maze" || K === "network"); $("flat").textContent = S[K].flat ? "3D" : "2D"; $("flat").ariaLabel = S[K].flat ? "Show in 3D" : "Show flat"; }
 function show(kind) {
-  Game.close();
+  Game.close(); Tree.close();
   K = kind; job++; const s = S[K];
   document.querySelectorAll("#tabs a").forEach(a => KINDS[a.hash.slice(1)] === K ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   buildPanels(); labs(); if (!REPLAY) { buildEditor(); Code.fill(); } say("");
@@ -518,7 +519,7 @@ $("play").onclick = () => { if (clock >= 1) { clock = 0; shown = []; } playing =
 $("time").oninput = () => { playing = false; clock = $("time").value / 1000; paint(); };
 const jump = way => { playing = false; const e = effortAt(clock), next = runs().filter(Boolean).map(R => R.frames[Math.max(0, Math.min(R.frames.length - 1, frameAt(R, e + 1e-6) + way))].e).filter(v => way > 0 ? v > e + 1e-6 : v < e - 1e-6); if (next.length) clock = Math.max(0, Math.min(1, Math.log(Math.max(from_(), way > 0 ? Math.min(...next) : Math.max(...next)) / from_()) / Math.log(top_ / from_()) + 1e-9)); paint(); };
 $("back").onclick = () => jump(-1); $("ahead").onclick = () => jump(1);
-$("preset").onchange = () => { const s = S[K]; remember(); s.lab = null; labs(); s.draft = null; s.spec = { kind: K, preset: $("preset").value }; solve([0, 1, 2, 3], true).then(() => { if (s === S[K]) { s.draft = null; buildFields(); drawEditor(); } }); };
+$("preset").onchange = () => { const s = S[K]; remember(); s.lab = s.note = null; labs(); s.draft = null; s.spec = { kind: K, preset: $("preset").value }; solve([0, 1, 2, 3], true).then(() => { if (s === S[K]) { s.draft = null; buildFields(); drawEditor(); } }); };
 $("flat").onclick = () => { S[K].flat = !S[K].flat; about(); shown = []; paint(); save(); };
 { // turning and clicking the panels; one camera serves all of them
   const box = $("panels"); let from = null;
@@ -543,15 +544,25 @@ $("seed").onchange = () => { S[K].seed = Math.max(0, Math.floor(+$("seed").value
 $("run").onclick = () => { S[K].seed = Math.floor(Math.random() * 1e6); $("seed").value = S[K].seed; solve(); };
 function route() { // the game is a page of its own; the six worlds share the lab
   if (location.hash === "#game") { if (Game.levels) Game.open(); return true; }
-  const k = fromHash(); if (k && route.ready && (k !== K || Game.on)) show(k); return !!k;
+  if (location.hash === "#optimizers") { if (route.ready) Tree.open(); return true; }
+  const k = fromHash(); if (k && route.ready && (k !== K || Game.on || Tree.on)) show(k); return !!k;
 }
 addEventListener("hashchange", route);
+function watchLab(preset, methods, params, note) { // the family tree sends a pair of optimizers to race
+  const s = S.network; s.lab = s.note = null; s.note = note; s.draft = null; s.spec = { kind: "network", preset }; s.methods = [...methods];
+  s.params = params.map(p => ({ ...p })); s.budget = catalog.budgets.network; s.failed = []; s.runs = [null, null, null, null]; s.stale = true;
+  if (location.hash === "#network") show("network"); else location.hash = "network";
+}
+function startFrom(code, note) { // and code to start one's own from
+  const s = S.network; s.code = code; s.codeNote = note; Code.open = true;
+  if (location.hash === "#network") show("network"); else location.hash = "network";
+}
 function toLab(spec) { // a game map becomes an ordinary surface
   const s = S.landscape; if (!s?.P) return;
-  s.undo.push(JSON.stringify(s.draft || s.P.spec)); s.spec = spec; s.draft = null; s.lab = null; s.runs = [null, null, null, null]; s.failed = []; s.stale = s.fresh = true; location.hash = "surface";
+  s.undo.push(JSON.stringify(s.draft || s.P.spec)); s.spec = spec; s.draft = null; s.lab = s.note = null; s.runs = [null, null, null, null]; s.failed = []; s.stale = s.fresh = true; location.hash = "surface";
 }
-addEventListener("keydown", e => { if (!Game.on && e.key === " " && /^(BODY|A)$/.test(document.activeElement.tagName)) { e.preventDefault(); $("play").click(); } });
-const redraw = () => { readColours(); if (Game.on) Game.repaint(); else if (S[K]?.P) { refresh(); drawEditor(); averages(); } };
+addEventListener("keydown", e => { if (!Game.on && !Tree.on && e.key === " " && /^(BODY|A)$/.test(document.activeElement.tagName)) { e.preventDefault(); $("play").click(); } });
+const redraw = () => { readColours(); if (Tree.on) Tree.layout(); else if (Game.on) Game.repaint(); else if (S[K]?.P) { refresh(); drawEditor(); averages(); } };
 new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 matchMedia("(prefers-color-scheme:dark)").addEventListener("change", redraw);
 let width = 0; const sizes = new ResizeObserver(() => { if (Math.abs(innerWidth - width) > 1) { width = innerWidth; redraw(); } }); sizes.observe(document.body);
@@ -571,7 +582,8 @@ document.fonts?.ready.then(redraw);
   const played = await (hosted ? get("game.json") : Engine.ask({ op: "game" })).catch(() => null); // the five levels are recorded, so the game does not wait for Python
   if (played) { Game.levels = played.levels; Game.hands(); } else $("gametab").hidden = true;
   requestAnimationFrame(tick);
-  if (played && (location.hash === "#game" || (!fromHash() && (!old.tab || old.tab === "game")))) Game.open();
+  const reading = location.hash === "#optimizers" || (!location.hash && old.tab === "optimizers");
+  if (played && !reading && (location.hash === "#game" || (!fromHash() && (!old.tab || old.tab === "game")))) Game.open();
   for (const list of Object.values(catalog.methods)) list.unshift({ key: "own", title: "My method", family: "your own", picture: "Your own code.", params: [] });
   Code.open = !!old.coding; Code.hands();
   bench = await get("benchmark.json").catch(() => null);
@@ -584,7 +596,8 @@ document.fonts?.ready.then(redraw);
     else S[k].P = await Engine.ask({ op: "describe", problem: S[k].spec }).catch(async () => { S[k].spec = first; return Engine.ask({ op: "describe", problem: first }); });
   }
   route.ready = true;
-  if (!Game.on || fromHash()) show(fromHash() || (KINDS[TAB[old.tab]] ? old.tab : "landscape"));
+  if (!Game.on || fromHash()) show(fromHash() || (KINDS[TAB[old.tab]] ? old.tab : reading ? "network" : "landscape"));
+  if (reading) Tree.open();
   try { await started; $("engine").textContent = "Ready"; Game.ready(); if (solve.queued) solve(...solve.queued); }
   catch (e) { $("engine").textContent = "Playback only"; say(`The Python engine did not start (${e.message}). The recorded runs still play; to solve your own problems run “zto lab” from the repository.`); }
 })();

@@ -24,7 +24,7 @@ const Game = (() => {
 
   /* ---- a round ---- */
   function open() {
-    G.on = true; document.body.classList.add("playing"); $("arena").hidden = false;
+    Tree.close(); G.on = true; document.body.classList.add("playing"); $("arena").hidden = false;
     document.querySelectorAll("#tabs a").forEach(a => a.id === "gametab" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
     if (P) { levels(); repaint(); } else begin(G.levels[index], index); save();
   }

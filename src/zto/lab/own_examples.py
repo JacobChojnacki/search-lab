@@ -224,9 +224,152 @@ RICH = '''def search(world):
             x, cost = y, new
 '''
 
+
+# ---- the optimizers of the family tree, each as code that gives the same run as the built-in one ----
+
+GD = '''def search(world, rate=1.0):
+    \"\"\"Gradient descent: the exact slope, from every example.\"\"\"
+    w = world.start
+    while True:
+        g = world.slope(w, world.examples)
+        w = [a - rate * b for a, b in zip(w, g)]
+'''
+
+SGD = PLAIN
+
+MOMENTUM = '''def search(world, rate=0.3, beta=0.9):
+    \"\"\"Momentum: keep part of the last step.\"\"\"
+    w = world.start
+    speed = [0.0] * world.dim
+    while True:
+        g = world.slope(w)
+        speed = [beta * s + b for s, b in zip(speed, g)]
+        w = [a - rate * s for a, s in zip(w, speed)]
+'''
+
+NESTEROV = '''def search(world, rate=0.3, beta=0.9):
+    \"\"\"Nesterov: step where the speed is taking you.\"\"\"
+    w = world.start
+    speed = [0.0] * world.dim
+    while True:
+        g = world.slope(w)
+        speed = [beta * s + b for s, b in zip(speed, g)]
+        ahead = [b + beta * s for s, b in zip(speed, g)]
+        w = [a - rate * s for a, s in zip(w, ahead)]
+'''
+
+ADAGRAD = '''from math import sqrt
+
+def search(world, rate=1.0):
+    \"\"\"Adagrad: every weight gets its own step size.\"\"\"
+    w = world.start
+    total = [0.0] * world.dim   # all squared slopes so far
+    while True:
+        g = world.slope(w)
+        total = [t + b * b for t, b in zip(total, g)]
+        w = [a - rate * b / (sqrt(t) + 1e-8)
+             for a, b, t in zip(w, g, total)]
+'''
+
+RMSPROP = '''from math import sqrt
+
+def search(world, rate=0.1, memory=0.9):
+    \"\"\"RMSprop: the same, but old slopes fade away.\"\"\"
+    w = world.start
+    recent = [0.0] * world.dim  # squared slopes, fading
+    while True:
+        g = world.slope(w)
+        recent = [memory * r + (1 - memory) * b * b
+                  for r, b in zip(recent, g)]
+        w = [a - rate * b / (sqrt(r) + 1e-8)
+             for a, b, r in zip(w, g, recent)]
+'''
+
+ADAM = '''from math import sqrt
+
+def search(world, rate=0.1, b1=0.9, b2=0.999):
+    \"\"\"Adam: momentum and RMSprop together.\"\"\"
+    w = world.start
+    m = [0.0] * world.dim       # average slope
+    v = [0.0] * world.dim       # average squared slope
+    t = 0
+    while True:
+        t += 1
+        g = world.slope(w)
+        m = [b1 * a + (1 - b1) * b for a, b in zip(m, g)]
+        v = [b2 * a + (1 - b2) * b * b for a, b in zip(v, g)]
+        up = 1 - b1 ** t        # both start at zero,
+        down = 1 - b2 ** t      # so scale them up
+        w = [a - rate * (p / up) / (sqrt(q / down) + 1e-8)
+             for a, p, q in zip(w, m, v)]
+'''
+
+NADAM = '''from math import sqrt
+
+def search(world, rate=0.1, b1=0.9, b2=0.999):
+    \"\"\"NAdam: Adam that leans into the next step.\"\"\"
+    w = world.start
+    m = [0.0] * world.dim       # average slope
+    v = [0.0] * world.dim       # average squared slope
+    t = 0
+    while True:
+        t += 1
+        g = world.slope(w)
+        m = [b1 * a + (1 - b1) * b for a, b in zip(m, g)]
+        v = [b2 * a + (1 - b2) * b * b for a, b in zip(v, g)]
+        up = 1 - b1 ** t        # both start at zero,
+        down = 1 - b2 ** t      # so scale them up
+        next_up = 1 - b1 ** (t + 1)
+        w = [a - rate * (b1 * p / next_up + (1 - b1) * b / up)
+             / (sqrt(q / down) + 1e-8)
+             for a, p, q, b in zip(w, m, v, g)]
+'''
+
+ADAMW = '''from math import sqrt
+
+def search(world, rate=0.1, b1=0.9, b2=0.999, decay=0.01):
+    \"\"\"AdamW: Adam, and every weight shrinks a little.\"\"\"
+    w = world.start
+    m = [0.0] * world.dim       # average slope
+    v = [0.0] * world.dim       # average squared slope
+    t = 0
+    while True:
+        t += 1
+        g = world.slope(w)
+        m = [b1 * a + (1 - b1) * b for a, b in zip(m, g)]
+        v = [b2 * a + (1 - b2) * b * b for a, b in zip(v, g)]
+        up = 1 - b1 ** t        # both start at zero,
+        down = 1 - b2 ** t      # so scale them up
+        w = [a - rate * (p / up) / (sqrt(q / down) + 1e-8)
+             - rate * decay * a
+             for a, p, q in zip(w, m, v)]
+'''
+
+MUON = '''from math import sqrt
+
+def search(world, rate=0.1, beta=0.95):
+    \"\"\"Muon, simplified: whole layers, every direction equal.\"\"\"
+    w = world.start
+    speed = [0.0] * world.dim
+    while True:
+        g = world.slope(w)
+        speed = [beta * s + b for s, b in zip(speed, g)]
+        ahead = [b + beta * s for s, b in zip(speed, g)]
+        layers = world.matrices(ahead)
+        steps = []
+        for m in layers[:-1]:
+            size = 0.2 * sqrt(max(len(m), len(m[0])))
+            o = world.orthogonalize(m)
+            steps.append([[size * x for x in row] for row in o])
+        steps.append(layers[-1])    # output layer: a plain step
+        step = world.flat(steps)
+        w = [a - rate * s for a, s in zip(w, step)]
+'''
+
 EXAMPLES = {
     "landscape": [["Roll down, then jump", SEARCH], ["A shaky compass", SHAKY], ["Only darts, no slope", DARTS]],
-    "network": [["SGD in three lines", PLAIN], ["Adam by hand", BY_HAND], ["Momentum that slows down", COOLED]],
+    "network": [["SGD in three lines", PLAIN], ["Adam by hand", BY_HAND], ["Momentum that slows down", COOLED],
+                ["Muon, simplified", MUON]],
     "flight": [["Breed the best paths", HERD], ["Shake and keep", SHAKE], ["Many starts, each rolls down", SEARCH]],
     "maze": [["Water", FLOOD], ["Follow your nose", NOSE]],
     "tsp": [["Untangle", UNTANGLE], ["Round like a clock", CLOCK]],
@@ -255,6 +398,9 @@ WORDS = {
         ["world.slope(w, batch=16)", "batch", "the gradient on the next few examples, by backpropagation"],
         ["world.cost(w)", "examples / 3", "the loss over all examples"],
         ["world.dim", "", "number of weights"],
+        ["world.matrices(w)", "", "the weights as one matrix per layer: a row per neuron, the bias last"],
+        ["world.flat(layers)", "", "matrices back to one list"],
+        ["world.orthogonalize(m)", "", "Muon's step: every direction of m equally long"],
         ["world.examples", "", "number of training points"],
         *_ANY,
     ],

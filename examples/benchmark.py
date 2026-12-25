@@ -15,6 +15,7 @@ from multiprocessing import Pool
 
 from zto.lab import Landscape, load, methods_for, solve
 from zto.lab.landscape import LANDSCAPES
+from zto.lab.lineage import NODES
 
 SEEDS = 20
 
@@ -47,6 +48,16 @@ def on_network(job):
     wrong = {"low": 0.1, "high": 10}.get(name)
     run = solve(load("spiral" if wrong else name), key, seed=seed, **({"rate": rate * wrong} if wrong else {}))
     return name, key, float(run["solved"]), run["solvedAt"] or run["budget"]
+
+
+TRIAL = ["spiral", "moons", "island", "squeezed", "deep"]  # the page's fair test runs your code on these, seeds 0 to 4
+
+
+def on_trial(job):
+    key, name, seed = job
+    node = next(n for n in NODES if n["key"] == key)
+    run = solve(load(name), node["lab"], seed=seed, **node.get("settings", {}))
+    return key, name, run["solvedAt"]
 
 
 def on_dimension(job):
@@ -86,6 +97,12 @@ def main():
             table.setdefault(key, {}).setdefault(name, []).append((solved, at))
         result.setdefault("network", {}).update({k: {n: [statistics.mean(q for q, _ in v), statistics.median(a for _, a in v)]
                             for n, v in row.items()} for k, row in table.items()})
+        jobs = [(n["key"], name, s) for n in NODES for name in TRIAL for s in range(5) if n["key"] not in result.get("trial", {})]
+        table = {}
+        for key, name, at in pool.imap_unordered(on_trial, jobs, 1):
+            table.setdefault(key, {}).setdefault(name, []).append(at)
+        result.setdefault("trial", {}).update({k: {n: [sum(a is not None for a in v), statistics.median(a or 30_000 for a in v)]
+                                                   for n, v in row.items()} for k, row in table.items()})
         dims, keys = [2, 4, 8, 16, 32, 64], ["momentum", "cma_es", "hill_climb", "random"]
         table = {}
         for dim, key, at in pool.imap_unordered(on_dimension, [(d, k, s) for d in dims for k in keys for s in range(5)

@@ -2,6 +2,9 @@
 /* The editor for the user's own method: a textarea with the same text, coloured in greys, drawn underneath. */
 const Code = (() => {
   const G = { open: false, show, fill, hands, failed, learn, verdict };
+  const TRIAL = ["spiral", "moons", "island", "squeezed", "deep"], SHORT = { spiral: "Spiral", moons: "Moons", island: "Island", squeezed: "Out of scale", deep: "Deep" };
+  const SEEDS = 5, YARDSTICKS = ["sgd", "momentum", "adam", "adamw", "muon"];
+  let trial = null;
   const PARTS = /(#[^\n]*)|("""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|[fr]?"(?:\\.|[^"\\\n])*"?|[fr]?'(?:\\.|[^'\\\n])*'?)|\b(def|return|while|for|in|if|elif|else|and|or|not|import|from|as|lambda|True|False|None|break|continue|pass|try|except|finally|raise|with|class|yield|global|nonlocal|is)\b/g;
   let wrong = 0;
   function dress() { // the visible text; line by line, so that a wrong line can be marked
@@ -12,14 +15,47 @@ const Code = (() => {
   }
   const slide = () => { $("ink").scrollTop = $("source").scrollTop; $("ink").scrollLeft = $("source").scrollLeft; };
   const type = text => { const t = $("source"); t.focus(); if (!document.execCommand("insertText", false, text)) { t.setRangeText(text, t.selectionStart, t.selectionEnd, "end"); changed(); } }; // keeps the browser's own undo
-  function changed() { S[K].code = $("source").value; wrong = 0; $("example").value = ""; dress(); save(); }
+  function changed() { S[K].code = $("source").value; wrong = 0; $("example").value = ""; dress(); save(); $("trialout").classList.add("old"); }
   function fill() {
     const list = catalog.examples[K], code = S[K].code;
     $("example").replaceChildren(el("option", { value: "", textContent: "My own", hidden: true }), ...list.map(([t], i) => el("option", { value: i, textContent: t })));
     const at = list.findIndex(e => e[1] === code); $("example").value = at < 0 ? "" : at;
-    $("source").value = code; wrong = 0; dress(); say(""); $("printed").hidden = true; $("source").scrollTop = 0;
+    $("source").value = code; wrong = 0; dress(); say(S[K].codeNote || ""); S[K].codeNote = null; $("printed").hidden = true; $("source").scrollTop = 0;
     $("words").tBodies[0].replaceChildren(...catalog.words[K].map(([w, price, what]) => el("tr", {}, el("td", {}, el("code", { textContent: w }), el("span", { textContent: what })), el("td", { textContent: price || "free" }))));
+    $("trialbtn").hidden = K !== "network"; if (trial) trial.stop = true; $("trialout").replaceChildren(); $("trialout").classList.remove("old");
     lay();
+  }
+
+  /* ---- a fair test: the same five problems, first weights and batches as the numbers of the built-in optimizers ---- */
+  async function test() {
+    if (trial) { trial.stop = true; return; }
+    if (!Engine.ready) return say("Python is still starting. Try again in a moment.");
+    const mine = trial = { stop: false }, code = S[K].code, got = {}, out = $("trialout"); let done = 0;
+    $("trialbtn").textContent = "Stop the test"; out.classList.remove("old");
+    try {
+      for (const p of TRIAL) for (let seed = 0; seed < SEEDS; seed++) {
+        if (mine.stop || K !== "network") throw null;
+        out.textContent = `Run ${done + 1} of ${TRIAL.length * SEEDS}: ${catalog.presets.network[p]}, first weights number ${seed + 1}`;
+        const R = await Engine.run({ op: "solve", problem: { kind: "network", preset: p }, method: "own", source: code, budget: catalog.budgets.network, seed, params: {} });
+        (got[p] ||= []).push(R.solvedAt); done++;
+      }
+      report(got);
+    } catch (e) { if (e) { failed(e.message); out.textContent = ""; } else out.textContent = "The test was stopped."; }
+    finally { if (trial === mine) trial = null; $("trialbtn").textContent = "Test it on all five problems"; }
+  }
+  function report(got) {
+    const mid = v => { const s = [...v].sort((a, b) => a - b); return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+    const rows = [["Your method", Object.fromEntries(TRIAL.map(p => [p, [got[p].filter(v => v != null).length, mid(got[p].map(v => v ?? catalog.budgets.network))]]))]]
+      .concat(YARDSTICKS.filter(k => bench?.trial?.[k]).map(k => [catalog.lineage.nodes.find(n => n.key === k).title, bench.trial[k]]));
+    const total = r => TRIAL.reduce((a, p) => a + r[p][0], 0), all = TRIAL.length * SEEDS, [me, ...them] = rows.map(([, r]) => total(r));
+    const best = Math.max(...them), names = rows.slice(1).filter(([, r]) => total(r) === best).map(([n]) => n);
+    const head = el("tr", {}, el("th", { textContent: "" }), ...TRIAL.map(p => el("th", { textContent: SHORT[p] })), el("th", { textContent: "All" }));
+    const body = rows.map(([name, r], i) => el("tr", { className: i ? "" : "me" }, el("th", { textContent: name, scope: "row" }),
+      ...TRIAL.map(p => el("td", {}, `${r[p][0]}/${SEEDS}`, el("small", { textContent: r[p][0] ? num(r[p][1]) : "" }))), el("td", { textContent: `${total(r)}/${all}` })));
+    $("trialout").replaceChildren(
+      el("p", { className: "verdict", textContent: `Your method learned in ${me} of ${all} runs. ${me > best ? `That is more than any of the optimizers below; the best of them, ${names.join(" and ")}, learned in ${best}.` : me === best ? `As many as the best below: ${names.join(" and ")}.` : `The best below, ${names.join(" and ")}, learned in ${best}.`}` }),
+      el("div", { className: "scroll" }, el("table", { className: "trial" }, el("thead", {}, head), el("tbody", {}, ...body))),
+      el("p", { className: "small", textContent: `Learned: loss below 0.1 within ${num(catalog.budgets.network)} examples. Small numbers: examples it took, the middle of the five runs. Same first weights and batches for every optimizer, your arguments at their defaults.` }));
   }
   function lay() { $("editor").hidden = G.open; $("coder").hidden = !G.open; document.querySelector(".top").classList.toggle("coding", G.open); }
   function show(on) {
@@ -40,7 +76,7 @@ const Code = (() => {
   function run() {
     if (!Engine.ready) return say("Python is still starting. Try again in a moment.");
     const s = S[K]; let slots = s.methods.flatMap((m, i) => m === "own" ? [i] : []);
-    if (!slots.length) { slots = [1]; s.methods[1] = "own"; s.params[1] = {}; s.lab = null; labs(); buildPanels(); } // orange, as in the game
+    if (!slots.length) { slots = [1]; s.methods[1] = "own"; s.params[1] = {}; s.lab = s.note = null; labs(); buildPanels(); } // orange, as in the game
     for (const i of slots) { s.runs[i] = null; s.failed[i] = null; } say("Running"); refresh(); solve(slots);
   }
   function hands() {
@@ -54,7 +90,7 @@ const Code = (() => {
       free = ev.key === "Escape";
     };
     $("example").onchange = () => { const code = catalog.examples[K][$("example").value][1], pick = $("example").value; t.select(); type(code); $("example").value = pick; t.setSelectionRange(0, 0); t.scrollTop = 0; run(); };
-    $("runcode").onclick = run; document.querySelector("[data-code]").onclick = () => show(true); document.querySelector("[data-problem]").onclick = () => show(false);
+    $("runcode").onclick = run; $("trialbtn").onclick = test; document.querySelector("[data-code]").onclick = () => show(true); document.querySelector("[data-problem]").onclick = () => show(false);
   }
   return G;
 })();

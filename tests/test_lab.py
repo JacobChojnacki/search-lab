@@ -438,3 +438,38 @@ def test_the_page_computes_the_same_network():
             spot = [low + (high - low) * v / (n - 1) for v in (k % n, k // n)]
             z = net._forward(net._layers(x), [spot[0] * net.scale[0], spot[1] * net.scale[1], 1.0])[1]
             assert value == pytest.approx(1 / (1 + math.exp(-z)), abs=1e-5)
+
+
+# ---- the family tree ----
+
+def test_the_family_tree_holds_together():
+    from zto.lab.lineage import FAMILIES, NODES
+    keys, methods = {n["key"]: n for n in NODES}, {m["key"] for m in catalog()["methods"]["network"]}
+    for n in NODES:
+        assert n["lab"] in methods and n["family"] in FAMILIES
+        assert all(p in keys and keys[p]["year"] < n["year"] for p in n["parents"])
+        assert all(n[f] for f in ("short", "fixed", "picture", "remembers", "careful"))
+        if n["code"]:
+            assert max(map(len, n["code"].split("\n"))) <= 64
+
+
+@pytest.mark.parametrize("key", ["gd", "sgd", "momentum", "nesterov", "adagrad", "rmsprop", "adam", "nadam", "adamw"])
+def test_the_code_in_the_tree_is_the_optimizer_itself(key):
+    from zto.lab.lineage import NODES
+    from zto.lab.own import build
+    node = next(n for n in NODES if n["key"] == key)
+    mine = solve(load("moons"), build(node["code"]), budget=4000, seed=2)
+    theirs = solve(load("moons"), node["lab"], budget=4000, seed=2, **node.get("settings", {}))
+    assert mine["cost"] == pytest.approx(theirs["cost"], rel=1e-9, abs=1e-12)
+
+
+def test_simplified_muon_learns_and_layers_round_trip():
+    from zto.lab.lineage import NODES
+    from zto.lab.own import Weights, build
+    assert solve(load("moons"), build(next(n for n in NODES if n["key"] == "muon")["code"]), seed=1)["solved"]
+    net = load("spiral")
+    world = Weights(net, Run(net, 100))
+    w = net.begin(0)
+    assert world.flat(world.matrices(w)) == w and [len(t) for t in world.matrices(w)] == net.sizes[1:]
+    with pytest.raises(ValueError):
+        world.flat(world.matrices(w)[:-1])

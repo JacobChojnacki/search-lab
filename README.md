@@ -72,6 +72,17 @@ an SGD step. It did not beat Muon here: on points that can be separated, the noi
 the classes overlap and the rate is three times too high, it ended at a loss of 0.26 instead of Muon's 0.31, but Muon at the
 right rate reached 0.13.
 
+## Where optimizers come from
+
+The **Optimizers** tab is a family tree, from gradient descent (1847) to Muon (2024). Each one says, in plain words, which
+problem of its parent it fixed, gives a picture to remember it by, and shows what our own runs say about the pair, including
+where the newer one does worse. Its rule is there as a few lines of code, with the lines that are new compared with its
+parent marked. That code runs in the editor and gives exactly the same training as the built-in optimizer (Muon's is a
+simplified version), so any of them is a starting point for your own.
+
+**Test it fairly.** In the Network editor, one button runs your optimizer on all five problems from the same five sets of
+first weights and the same batches as the built-in ones, and puts it in the same table.
+
 ## Then beat them with your own
 
 ![A few lines of Python in the editor on the right, racing against gradient descent, annealing and CMA-ES on the left](Images/own_method.png)

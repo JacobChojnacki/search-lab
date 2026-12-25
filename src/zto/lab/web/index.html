@@ -13,12 +13,16 @@
 <header>
   <h1>Search lab</h1>
   <nav id="tabs" aria-label="Kind of problem">
-    <a href="#game" id="gametab">Play</a><a href="#surface">Surface</a><a href="#network">Network</a><a href="#flight">Flight</a><a href="#maze">Maze</a><a href="#tour">Round trip</a><a href="#harvest">Harvest</a>
+    <a href="#game" id="gametab">Play</a><a href="#surface">Surface</a><a href="#network">Network</a><a href="#optimizers" id="treetab">Optimizers</a><a href="#flight">Flight</a><a href="#maze">Maze</a><a href="#tour">Round trip</a><a href="#harvest">Harvest</a>
   </nav>
   <p id="engine" role="status"></p>
 </header>
 
 <main>
+  <section class="tree" id="tree" aria-label="Family tree of optimizers" hidden>
+    <div class="treehead"><h2>Where optimizers come from</h2><p id="treeintro"></p></div>
+    <div class="treebody"><div class="map" id="treemap"></div><article class="node" id="node" aria-live="polite"></article></div>
+  </section>
   <section class="arena" id="arena" aria-label="Game" hidden>
     <div class="field">
       <div class="labs seg" id="levels" aria-label="Levels"></div>
@@ -80,6 +84,8 @@
     <div class="code"><pre id="ink" aria-hidden="true"></pre><textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Python code of your method. Tab indents; press Escape first to leave the editor with Tab."></textarea></div>
     <button id="runcode" class="go">Run my method</button>
     <p id="codesays" role="status"></p>
+    <button id="trialbtn" hidden>Test it on all five problems</button>
+    <div id="trialout" aria-live="polite"></div>
     <pre id="printed" hidden></pre>
     <details open><summary>What your code can use</summary><table id="words"><thead><tr><th>Word</th><th>Effort</th></tr></thead><tbody></tbody></table></details>
   </aside>
@@ -107,6 +113,7 @@
 <script src="gl.js"></script>
 <script src="game.js"></script>
 <script src="code.js"></script>
+<script src="tree.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

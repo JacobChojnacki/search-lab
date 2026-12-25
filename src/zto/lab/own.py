@@ -23,7 +23,7 @@ from pathlib import Path as File
 
 from zto.lab.core import BudgetExhausted, Method, Param
 from zto.lab.maze import Path
-from zto.lab.methods.optimizers import measure
+from zto.lab.methods.optimizers import measure, newton_schulz
 
 NAME, SECONDS, PRINTED = "<your method>", 10, 4000
 
@@ -167,6 +167,30 @@ class Weights(World):
         self._before = x
         self._pay(lambda: self._run.spend(batch))
         return self._problem.gradient(x, chosen)[0]
+
+    def matrices(self, w):
+        """The weights layer by layer, as matrices: a row per neuron, a column per input, the bias in the last column."""
+        return [[row[:] for row in table] for table in self._problem._layers(self._check(w))]
+
+    def flat(self, layers):
+        """Matrices in the shape `matrices` gives, back to one list of weights."""
+        try:
+            w = [float(v) for table in layers for row in table for v in row]
+        except TypeError:
+            raise ValueError("flat() needs a list of matrices, as matrices() gives") from None
+        if len(w) != self.dim:
+            raise ValueError(f"the matrices hold {len(w)} numbers, the network has {self.dim} weights")
+        return w
+
+    def orthogonalize(self, m):
+        """Muon's five Newton-Schulz steps: the matrix with every singular value close to 1. Free of charge."""
+        try:
+            m = [[float(v) for v in row] for row in m]
+        except TypeError:
+            raise ValueError("orthogonalize() needs a matrix: a list of rows of numbers") from None
+        if not m or len({len(row) for row in m}) != 1 or not m[0]:
+            raise ValueError("orthogonalize() needs a matrix whose rows are all as long")
+        return newton_schulz(m)
 
 
 class Places(World):
