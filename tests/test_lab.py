@@ -574,3 +574,62 @@ def test_every_lab_method_has_a_card_with_its_rule():
             assert m["family"] in c["families"]
             for r in card["rule"]:
                 assert r["eq"].startswith("<math") and r["code"] and not any(t in r["eq"] + r["why"] for t in ("{", "}", "[[", "]]", "$", "<-"))
+
+
+# ---- the medical world ----
+
+@pytest.mark.parametrize("loss", ["cross-entropy", "focal", "dice", "dice + cross-entropy"])
+def test_the_medical_losses_have_true_slopes(loss):
+    from zto.lab.network import Network
+    base = load("lesion")
+    some = [p for p in base.points if p[2]][:3] + [p for p in base.points if not p[2]][:9]
+    net = Network(some, (6,), loss=loss)
+    x = net.begin(3)
+    slope, value = net.gradient(x, range(len(some)))
+    assert value == pytest.approx(net.cost(x))
+    for i in range(0, net.dim, 5):
+        up, down = x[:], x[:]
+        up[i] += 1e-6
+        down[i] -= 1e-6
+        assert slope[i] == pytest.approx((net.cost(up) - net.cost(down)) / 2e-6, abs=1e-6)
+
+
+@pytest.mark.parametrize("name", ["lesion", "lesion_dice", "flipped", "scanner", "cancer"])
+def test_medical_problems_report_dice_and_calibration(name):
+    net = load(name)
+    assert net.measures and net.test and from_spec(net.spec()).test == net.test
+    assert from_spec(net.spec()).loss == net.loss
+    run = solve(net, "adam", budget=1500, seed=0)
+    report = [f["m"] for f in run["frames"] if "m" in f][-1]
+    assert set(report) == {"dice", "recall", "bins", "ece", "temp", "eceT"} and len(report["bins"]) == 10
+    assert 0 <= report["dice"] <= 1 and 0 <= report["recall"] <= 1 and report["eceT"] <= report["ece"] + 1e-9
+
+
+def test_the_lesion_is_rare_and_the_cancer_data_is_real():
+    from zto.lab.wdbc import POINTS
+    lesion = load("lesion")
+    assert 0.03 < sum(p[2] for p in lesion.points) / len(lesion.points) < 0.05
+    assert len(POINTS) == 569 and sum(p[2] for p in POINTS) == 212
+    cancer = load("cancer")
+    assert len(cancer.points) + len(cancer.test) == 569
+
+
+def test_clipping_accumulating_and_the_range_test():
+    from zto.lab.methods.optimizers import factor
+    assert factor("range test", 0.0) == pytest.approx(1e-4) and factor("range test", 1.0) == pytest.approx(10.0)
+    base = solve(load("spiral"), "adam", budget=2000, seed=0, batch=2)
+    for extra in ({"clip": 1.0}, {"accumulate": 8}):
+        run = solve(load("spiral"), "adam", budget=2000, seed=0, batch=2, **extra)
+        assert run["cost"] != base["cost"] and math.isfinite(run["cost"])
+
+
+def test_every_card_has_pytorch_and_gd_has_its_edge_of_stability():
+    from zto.lab.lineage import NODES
+    from zto.lab.player import WEB
+    assert all(n["torch"].strip() and (n["state"] is None) == (n["key"] == "shampoo") for n in NODES)
+    assert all("torch.optim." in n["torch"] for n in NODES if n["key"] in ("sgd", "adam", "adamw", "muon"))
+    film = json.loads((WEB / "tree.json").read_text(encoding="utf-8"))
+    for rate, rows in film["sharpness"].items():
+        top = max(r[2] for r in rows)
+        assert top > 2 / float(rate)  # it climbs past the line once, then is held near or below it
+        assert rows[-1][2] < 1.2 * 2 / float(rate)

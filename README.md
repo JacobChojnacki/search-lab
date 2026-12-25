@@ -73,6 +73,32 @@ an SGD step. It did not beat Muon here: on points that can be separated, the noi
 the classes overlap and the rate is three times too high, it ended at a loss of 0.26 instead of Muon's 0.31, but Muon at the
 right rate reached 0.13.
 
+## Medical data: what the loss does not tell you
+
+Five problems in the Network world are built the way medical images go wrong. Each reports, on points the training never
+sees, the **Dice** score and **recall** of the positive class, and a **calibration chart**: when the network says 90%, is it
+right 90% of the time? The chart gives the calibration error (ECE) as it is and after temperature scaling.
+
+* **Small lesion:** one point in 25 is positive, as with lesion voxels. A network that says "healthy" everywhere is 96% right.
+  Under *Your problem* the loss can be cross-entropy, focal, Dice alone, or Dice + cross-entropy. Dice alone got stuck at
+  "healthy everywhere" with all four optimizers here: its slope vanishes once the outputs saturate. Added to cross-entropy, as
+  nnU-Net trains, it found the lesion, except with Adam at its default rate in three runs of four; at a third of the rate Adam
+  found it every time.
+* **Noisy labels:** 15% of the training labels are flipped. On clean held-out labels every optimizer was less sure than it should be
+  (ECE about 0.12), and one temperature brought that down to 0.015 to 0.05.
+* **Another scanner:** the held-out points are the same shapes, 35% larger and shifted. The training loss goes to about zero
+  for everybody; the held-out loss ranged from 0.22 (SGD) to about 0.4 (Muon).
+* **Real data:** 569 breast-cancer cases (Breast Cancer Wisconsin, Diagnostic), squeezed to two numbers with PCA; 169 held out.
+* **Batch of 2, as in 3D MRI:** Adam with batch 2 stalled near a loss of 0.1 in half of the runs. Adding up the slopes of 8 such
+  batches before each step trained exactly like a batch of 16, and clipping each slope to length 1 reached the bottom every time.
+
+*Where do 8 runs disagree?* under a panel trains the same method from 8 other first weights and shades the map where their
+answers differ: a cheap picture of what the network does not know.
+
+The data set is by W. Wolberg, O. Mangasarian, N. Street and W. Street, from the
+[UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/17/breast+cancer+wisconsin+diagnostic)
+(DOI [10.24432/C5DW2B](https://doi.org/10.24432/C5DW2B)), under CC BY 4.0. It is reduced to two principal components here.
+
 ## Where optimizers come from
 
 The **Optimizers** tab starts from one idea: every optimizer answers three questions (which slope, which way, how far for each
@@ -92,6 +118,12 @@ in the editor and trains exactly like the built-in optimizer. **Exercises** use 
 press *Check*, and the page says whether your losses match Momentum's to nine digits or where they part. Momentum, RMSprop and Adam
 also have one step to work out by hand. *Lecture mode* shows one card at a time in large type; the arrow keys walk the tree.
 Every card has its own link, such as `#optimizers/adam`.
+
+Every card also gives the optimizer as one line of PyTorch with a copy button, and how much memory it keeps per weight: for a
+30-million-weight model such as a 3D U-Net, Adam's two numbers per weight are 240 MB on top of the weights. A **range test**
+(Smith 2017) trains once while the rate grows ten-thousandfold and shows where the loss is lowest. The gradient-descent cards show
+the **edge of stability** (Cohen et al. 2021): the steepest curvature of the loss climbs until it reaches 2 divided by the rate,
+and goes no higher. A small bar at the top of each card jumps to its parts, and the page remembers which exercises you solved.
 
 **In the lab too.** Under the four panels, *How they work* explains each method racing there, in every world: what it does, when it shines,
 where it struggles, and its rule as equations with the Python that does each step beside them.
@@ -127,6 +159,8 @@ uv run zto solve ackley -m gradient,cma_es,examples/my_search.py
 
 ## What you can do with it
 
+* **Share an experiment as a link:** *Copy link* puts the problem, the methods and their settings into the address. Every chart
+  saves as PNG or SVG.
 * **Turn all four panels at once** by dragging one. Scrub through time, step by step, at equal effort.
 * **One-click experiments** set up a comparison and say what to look for: *Four learning rates*, *Stuck in the wall*,
   *Fewest steps or cheapest*, *Two tables, two rules*.

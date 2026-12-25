@@ -1,7 +1,7 @@
 "use strict";
 /* The family tree of optimizers: who came from whom, what each one changed, and what our own runs say about it. */
 const Tree = (() => {
-  const T = { on: false, open: k => open(k), close, layout, tick: now => tick(now), ruleBox: (rows, label) => ruleBox(rows, label), node: k => by(k), goto: k => { picked = k; location.hash = "#optimizers"; } };
+  const T = { on: false, open: k => open(k), close, passed: k => remember("ex", k, true), parts: (n, picture) => parts(n, picture), layout, tick: now => tick(now), ruleBox: (rows, label) => ruleBox(rows, label), node: k => by(k), goto: k => { picked = k; location.hash = "#optimizers"; } };
   let picked = "gd", built = false;
   const nodes = () => catalog.lineage.nodes, by = k => nodes().find(n => n.key === k);
   const kids = n => nodes().filter(c => c.parents.includes(n.key));
@@ -52,6 +52,9 @@ const Tree = (() => {
   /* ---- the two trainings, rolling down the real loss of the network ---- */
   let film = null, loading = null, show = null, clock = 0, last = 0, held = false, drawn = "", turned = false, guess = null, asking = false;
   const guessed = {}; // key: the answer given, so a card asks only once
+  const PROGRESS = "search-lab-progress";
+  const progress = () => { try { return JSON.parse(localStorage.getItem(PROGRESS)) || { ex: {}, guess: {} }; } catch { return { ex: {}, guess: {} }; } };
+  const remember = (part, key, value) => { const p = progress(); (p[part] ||= {})[key] = value; try { localStorage.setItem(PROGRESS, JSON.stringify(p)); } catch { /* optional */ } if (built) { mark(); tally(); } };
   const HELD = new Set(["few"]); // problems where the loss on held-out points is the point of the story
   const SPAN = 8, REST = 2; // seconds of training, then a pause on the result
   const V = { az: -.5, tilt: .9, zoom: 1, sway: 0 };
@@ -96,6 +99,7 @@ const Tree = (() => {
     if (key === drawn) return; drawn = key;
     show.runs.forEach((R, i) => { const f = R.frames[ks[i]]; $(`now${i}`).textContent = `loss ${f.c >= 100 ? "far too high" : f.c < 1e-4 ? "below 0.0001" : +f.c.toPrecision(2)}${f.ok != null ? `, ${Math.round(100 * f.ok)}% right` : ""}`; });
     curve(e, ks); $("reelclock").textContent = `${num(e)} examples seen`;
+    cv.ariaLabel = `After ${num(e)} examples: ` + show.runs.map((R, i) => `${by(i ? picked : by(picked).versus).title} at loss ${+R.frames[ks[i]].c.toPrecision(2)}`).join(", ");
   }
   function curve(e, ks) { // loss of both against examples seen, both axes logarithmic; shaded: the middle half of 20 runs
     const cv = $("reelcurve"), [g, w, h] = fit(cv, .3), lo = 1e-4, hi = 2, x0 = 50, pad = 4;
@@ -118,7 +122,7 @@ const Tree = (() => {
   function ask(n) { // before the animation: a guess, then the run tells (predict, observe, explain)
     const v = by(n.versus), heldOut = HELD.has(n.stage);
     const q = heldOut ? "Before you watch: which one ends with the lower loss on the held-out points?" : "Before you watch: which one gets below loss 0.1 first?";
-    const box = el("div", { className: "guess", id: "guess" }, el("p", { textContent: q }));
+    const box = el("div", { className: "guess", id: "guess", role: "status", ariaLive: "polite" }, el("p", { textContent: q }));
     const choose = who => { guessed[n.key] = guess = { who, told: false, n }; asking = false; clock = 0; box.replaceChildren(el("p", { className: "small", textContent: `Your guess: ${who}. Watch.` })); };
     box.append(el("div", { className: "acts" }, ...[v.title, n.title, heldOut ? "About the same" : "Neither, in this run"].map((t, i) => el("button", { textContent: t, className: i === 1 ? "" : "", onclick: () => choose(t) }))),
       el("button", { className: "link", textContent: "Just play", onclick: () => { guessed[n.key] = guess = { who: null, told: true, n }; asking = false; box.replaceChildren(el("p", { className: "small", textContent: watching(n) })); } }));
@@ -135,7 +139,7 @@ const Tree = (() => {
   }
   function reveal() {
     const box = $("guess"); if (!guess || guess.told || !box || !show) return; guess.told = true;
-    const right = truth(guess.n), ok = right === guess.who;
+    const right = truth(guess.n), ok = right === guess.who; remember("guess", guess.n.key, ok);
     box.replaceChildren(el("p", { className: ok ? "right" : "wrong", textContent: `${ok ? "Right" : "Not this time"}: ${right === "About the same" || right.startsWith("Neither") ? right.toLowerCase() : right}. ${watching(guess.n)}` }));
   }
   function hands(cv) { // drag turns the hill, a click without dragging pauses
@@ -176,7 +180,8 @@ const Tree = (() => {
       el("details", { className: "words" }, el("summary", { textContent: "The words used here" }),
         el("dl", {}, ...L.glossary.flatMap(([sym, word, meaning]) => [el("dt", {}, math(sym), ` ${word}`), el("dd", { textContent: meaning })]))),
       el("p", { className: "scale", textContent: "A word on scale: these networks have 33 to 337 weights. Optimizers such as AdamW and Muon were made for models with millions or billions, where the differences can be larger or smaller than here." }),
-      el("p", { className: "small", textContent: "Click an optimizer to watch it train next to the one it improved on." }));
+      el("p", { className: "small", textContent: "Click an optimizer to watch it train next to the one it improved on. ✓: exercise done." }), el("p", { className: "small", id: "tally" }));
+    tally();
     $("viewtree").onclick = () => view(false); $("viewtable").onclick = () => view(true);
     $("lecture").onclick = () => lecture(!document.body.classList.contains("lecture"));
     addEventListener("keydown", ev => { // in lecture mode the arrows walk the tree in the order it grew
@@ -210,8 +215,13 @@ const Tree = (() => {
     }
     mark();
   }
+  function tally() {
+    const p = progress(), ex = nodes().filter(n => n.exercise).length, done = Object.keys(p.ex).length, right = Object.values(p.guess).filter(Boolean).length, asked = Object.keys(p.guess).length;
+    const box = $("tally"); if (box) box.textContent = done || asked ? `Your progress: ${done} of ${ex} exercises done, ${right} of ${asked} guesses right.` : "";
+  }
   function mark() {
-    document.querySelectorAll(".tnode").forEach(b => b.setAttribute("aria-pressed", b.dataset.key === picked));
+    const p = progress();
+    document.querySelectorAll(".tnode").forEach(b => { b.setAttribute("aria-pressed", b.dataset.key === picked); b.classList.toggle("done", !!p.ex[b.dataset.key]); b.classList.toggle("guessed", !!p.guess[b.dataset.key]); });
     const n = by(picked); document.querySelectorAll("#treemap path").forEach(p => p.classList.toggle("near", p.dataset.to === picked || p.dataset.from === picked && kids(n).some(c => c.key === p.dataset.to)));
   }
   /* ---- the code: a line diff against the nearest older optimizer, unchanged stretches folded ---- */
@@ -247,6 +257,63 @@ const Tree = (() => {
   /* ---- the card for one optimizer ---- */
   const section = (title, ...kids) => el("section", {}, el("h4", { textContent: title }), ...kids);
   const dot = i => el("i", { className: "dot", style: `background:var(--m${i})` });
+  /* ---- in real code: the PyTorch line, what it keeps per weight ---- */
+  function pytorch(n) {
+    if (!n.torch) return [];
+    const pre = el("pre", { className: "torch", textContent: n.torch }), copy = el("button", { textContent: "Copy" });
+    copy.onclick = () => navigator.clipboard?.writeText(n.torch).then(() => { copy.textContent = "Copied"; setTimeout(() => copy.textContent = "Copy", 1500); });
+    const mem = n.state == null ? "It keeps two matrices per layer and their roots: how much depends on the layer's shape." :
+      `It keeps ${n.state === 0 ? "nothing" : n.state === 1 ? "one number" : `${n.state} numbers`} per weight: for a 30-million-weight model, such as a 3D U-Net, that is ${n.state * 120} MB in 32-bit floats, on top of 120 MB of weights and 120 MB of gradients.`;
+    return [section("In PyTorch", el("div", { className: "torchbox" }, pre, copy), el("p", { className: "small", textContent: [n.torch_note, mem].filter(Boolean).join(" ") }))];
+  }
+  function rangeTest(n) { // Smith 2017, run live: the rate grows from 1/10,000 of the setting to ten times it
+    if (n.key === "schedule_free" || n.key === "gd") return [];
+    const out = el("div", { className: "rangeout" }), go = el("button", { textContent: "Run the range test" });
+    go.onclick = async () => {
+      if (!Engine.ready) return out.replaceChildren(el("p", { className: "small", textContent: "Python is still starting. Try again in a moment." }));
+      go.disabled = true; out.replaceChildren(el("p", { className: "small", textContent: "Training once, with a rate that grows…" }));
+      try {
+        const budget = 3000, R = await Engine.ask({ op: "solve", problem: { kind: "network", preset: n.stage }, method: n.lab, budget, seed: 0, params: { ...(n.settings || {}), schedule: "range test" } });
+        const rate = catalog.methods.network.find(m => m.key === n.lab).params.find(p => p.name === "rate").default * (n.settings?.rate ? n.settings.rate / catalog.methods.network.find(m => m.key === n.lab).params.find(p => p.name === "rate").default : 1);
+        const pts = R.frames.filter(f => f.h != null).map(f => [rate * 1e-4 * 1e5 ** Math.min(1, f.e / budget), f.c]);
+        const cs = pts.map(p => p[1]).filter(c => c > 0), W = 520, H = 170, pad = [44, 12, 12, 30], x0 = rate * 1e-4, x1 = rate * 10, lo = Math.min(...cs) / 1.5, hi = Math.min(10, Math.max(...cs) * 1.5);
+        const X = v => pad[0] + Math.log(v / x0) / Math.log(x1 / x0) * (W - pad[0] - pad[1]), Y = c => pad[2] + Math.log(hi / Math.min(hi, Math.max(lo, c))) / Math.log(hi / lo) * (H - pad[2] - pad[3]);
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "sweep");
+        const add = (tag, at, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(at)) e.setAttribute(k, v); if (text) e.textContent = text; svg.append(e); };
+        for (const c of [10, 3, 1, .3, .1, .03, .01, .003, .001, 3e-4, 1e-4].filter(c => c >= lo && c <= hi).filter((c, i, all) => all.length <= 5 || [10, 1, .1, .01, .001, 1e-4].includes(c))) { add("line", { x1: pad[0], x2: W - pad[1], y1: Y(c), y2: Y(c), class: "grid" }); add("text", { x: pad[0] - 6, y: Y(c) + 4, "text-anchor": "end" }, String(c)); }
+        for (let k = -4; k <= 1; k++) add("text", { x: X(rate * 10 ** k), y: H - 10, "text-anchor": "middle" }, k === 0 ? "setting" : `×10${k < 0 ? "⁻" : ""}${"⁰¹²³⁴"[Math.abs(k)]}`);
+        add("line", { x1: X(rate), x2: X(rate), y1: pad[2], y2: H - pad[3], class: "mark" });
+        add("polyline", { points: pts.map(p => `${X(p[0])},${Y(p[1])}`).join(" "), fill: "none", stroke: "var(--m1)", "stroke-width": 2.5 });
+        const best = pts.reduce((a, p) => p[1] < a[1] ? p : a, pts[0]);
+        out.replaceChildren(svg, el("p", { className: "small", textContent: `The loss is lowest at a rate of about ${best[0].toPrecision(2)} (the setting is ${rate}). A common rule: take a rate a few times below that, where the loss still falls steadily.` }));
+      } catch (e) { out.replaceChildren(el("p", { className: "small", textContent: e.message })); }
+      go.disabled = false;
+    };
+    return [section("Find a learning rate yourself", el("p", { className: "small", textContent: `The range test (Smith 2017): train once on “${catalog.presets.network[n.stage]}” while the rate grows from a ten-thousandth of the setting to ten times it, and see where the loss is lowest and where it blows up.` }), go, out)];
+  }
+  function sharpChart(n) {
+    const sh = film?.sharpness; if (!sh || !["gd", "sgd"].includes(n.key)) return [];
+    const W = 520, H = 180, pad = [40, 12, 12, 30], steps = 500, top = 9, X = t => pad[0] + t / steps * (W - pad[0] - pad[1]), Y = v => pad[2] + (1 - Math.max(0, Math.min(top, v)) / top) * (H - pad[2] - pad[3]);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "sweep");
+    const add = (tag, at, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(at)) e.setAttribute(k, v); if (text) e.textContent = text; svg.append(e); };
+    for (const v of [0, 2, 4, 6, 8]) { add("line", { x1: pad[0], x2: W - pad[1], y1: Y(v), y2: Y(v), class: "grid" }); add("text", { x: pad[0] - 6, y: Y(v) + 4, "text-anchor": "end" }, String(v)); }
+    for (const t of [0, 100, 200, 300, 400, 500]) add("text", { x: X(t), y: H - 10, "text-anchor": "middle" }, t ? String(t) : "step 0");
+    Object.entries(sh).forEach(([rate, rows], i) => {
+      add("line", { x1: pad[0], x2: W - pad[1], y1: Y(2 / rate), y2: Y(2 / rate), stroke: `var(--m${i})`, "stroke-dasharray": "5 4" });
+      add("text", { x: W - pad[1] - 4, y: Y(2 / rate) - 4, "text-anchor": "end", style: `fill:var(--m${i})` }, `2 / ${rate}`);
+      add("polyline", { points: rows.map(r => `${X(r[0])},${Y(r[2])}`).join(" "), fill: "none", stroke: `var(--m${i})`, "stroke-width": 2.5 });
+    });
+    return [section("The edge of stability", el("p", { className: "small", textContent: "Full-batch gradient descent on the spiral at two rates: the steepest curvature of the loss (the top eigenvalue of the Hessian), step by step. It climbs until it reaches 2 divided by the rate (dashed) and goes no higher: a step that long would overshoot any steeper valley, so training pushes back to flatter ground. The slower rate hovers on its line; the faster one is thrown back below it (Cohen et al. 2021)." }), svg)];
+  }
+  function parts(n, picture = true) { // the shared middle of a card, for the lab's "How they work" too
+    return [el("dl", { className: "fixes pfp" },
+        ...(n.problem ? [el("dt", {}, dot(0), "Problem"), el("dd", { textContent: n.problem })] : []),
+        el("dt", {}, dot(1), "Fix"), el("dd", { className: "fix", textContent: n.fix }),
+        el("dt", {}, "Price"), el("dd", { textContent: n.price + (n.note ? ` ${n.note}` : "") }),
+        ...(picture ? [el("dt", {}, "Picture it"), el("dd", { className: "picture", textContent: n.picture })] : [])),
+      ...(n.myth ? [el("p", { className: "myth", textContent: n.myth })] : [])];
+  }
+
   /* ---- the learning rate: final loss against the rate, five runs each ----*/
   function sweep(n) {
     const v = by(n.versus), at = ["spiral", "squeezed"].includes(n.stage) ? n.stage : "spiral", rows = [v, n].map(o => bench?.sweep?.[o.key]?.[at]);
@@ -370,30 +437,34 @@ const Tree = (() => {
           el("div", { className: "legend" }, who(v.title, 0), who(n.title, 1)),
           hillcv,
           el("canvas", { id: "reelcurve", ariaLabel: "Loss of both against examples seen" }),
+          el("button", { className: "link", textContent: "Save the curve as PNG", onclick: () => Object.assign(document.createElement("a"), { href: $("reelcurve").toDataURL("image/png"), download: `${key}-loss.png` }).click() }),
           el("p", { className: "small" }, el("span", { id: "reelclock" }), H ? `. Height = loss, on a flat slice through all ${H.weights} weights that holds ${Math.round(100 * H.share)}% of their movement. Curves: this run; shaded: the middle half of 20 runs${HELD.has(n.stage) ? "; dashed: loss on held-out points" : ""}. ${GL.ready() ? "Drag to turn, click" : "Click"} to pause.` : "")),
         ...bars(ev),
         el("div", { className: "acts" }, el("button", { className: "go", textContent: "Open both in the lab", onclick: () => watch(ev) }), pickOther)),
-      section(n.problem ? "What it fixes" : "What it does", el("dl", { className: "fixes pfp" },
-        ...(n.problem ? [el("dt", {}, dot(0), "Problem"), el("dd", { textContent: n.problem })] : []),
-        el("dt", {}, dot(1), "Fix"), el("dd", { className: "fix", textContent: n.fix }),
-        el("dt", {}, "Price"), el("dd", { textContent: n.price + (n.note ? ` ${n.note}` : "") }),
-        el("dt", {}, "Picture it"), el("dd", { className: "picture", textContent: n.picture })),
-        ...(n.myth ? [el("p", { className: "myth", textContent: n.myth })] : [])),
+      section(n.problem ? "What it fixes" : "What it does", ...parts(n)),
       section("The rule",
         el("p", { className: "small template" }, "Every optimizer steps ", math(catalog.lineage.template), n.parents.length ? ". Marked in both columns:" : ". This one sets the direction and the scale."),
         ...(n.parents.length ? [el("p", { className: "small template" }, swatch("old", "before"), " → ", swatch("new", `what ${n.title} does instead`))] : []),
         rule(n),
         el("p", { className: "small", textContent: "Point at a symbol to see it in both columns." }),
         ...(n.key === "muon" || n.key === "shampoo" ? spectrumChart() : [])),
+      ...sharpChart(n),
       ...byHand(n),
       ...exercise(n),
       ...(bench?.sweep ? [section("How touchy is the learning rate?", ...sweep(n))] : []),
+      ...rangeTest(n),
+      ...pytorch(n),
       el("details", { className: "more" }, el("summary", { textContent: cd ? `The whole code, and every line that differs from ${cd.o.title}` : "The whole code" }),
         ...(cd ? [el("p", { className: "small legend2" }, el("span", { className: "del key" }, `− ${out} line${out === 1 ? "" : "s"} of ${cd.o.title}`), el("span", { className: "add key" }, `+ ${inn} new line${inn === 1 ? "" : "s"}`))] : []),
         ...(n.code ? [codeBlock(cd ? cd.d : n.code.replace(/\n+$/, "").split("\n").map(t => [" ", t]))]
           : [el("p", { className: "small", textContent: "Not in the editor: it needs matrix roots or singular values. Start from Muon instead." })]),
         el("div", { className: "acts" }, el("button", { textContent: n.code ? "Start your own from this" : "Start your own from Muon", onclick: () => startFrom(full, `Started from ${n.code ? n.title : "Muon"}. Change a line, press Run, then test it on all five problems.`) }))));
     if (T.on) history.replaceState(null, "", `#optimizers/${key}`);
+    // a small table of contents that stays at the top of the card
+    const heads = [...box.querySelectorAll(":scope > section > h4")];
+    heads.forEach((h, i) => h.id = `part${i}`);
+    const toc = el("nav", { className: "toc", ariaLabel: "Parts of this card" }, ...heads.map((h, i) => el("a", { href: `#optimizers/${key}`, textContent: h.textContent.replace(/ on “.*”$/, "").replace(/^Watch them train$/, "Watch"), onclick: ev => { ev.preventDefault(); h.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" }); } })));
+    box.querySelector("header").after(toc);
     held = false; play(n);
     if (tapped && $("treemap").classList.contains("list")) box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   }
@@ -401,14 +472,14 @@ const Tree = (() => {
 
   /* ---- the same eleven side by side: which slope, which direction, what scale, what it remembers, the one change ---- */
   function table() {
-    const head = ["Optimizer", "Slope from", "Direction D", "Scale S", "Memory per weight", "The one change in code"];
+    const head = ["Optimizer", "Slope from", "Direction D", "Scale S", "Memory per weight", "State, 30M weights", "The one change in code"];
     const t = el("table", { className: "compare" }, el("thead", {}, el("tr", {}, ...head.map(h => el("th", { textContent: h })))));
     const body = el("tbody");
     for (const n of nodes().slice().sort((a, b) => a.year - b.year)) {
       const tr = el("tr", { tabIndex: 0, onclick: () => pick(n.key, true), onkeydown: e => { if (e.key === "Enter") pick(n.key, true); } });
       const cell = html => { const td = el("td"); td.innerHTML = html; return td; };
       const change = n.change ? el("td", { className: "change" }, el("code", { className: "tok-old", textContent: n.change[0] }), el("span", { textContent: " → " }), el("code", { className: "tok-new", textContent: n.change[1] })) : el("td", { textContent: "the start" });
-      tr.append(el("th", {}, el("b", { textContent: n.title }), el("span", { textContent: ` ${n.year}` })), el("td", { textContent: n.table.slope }), cell(n.table.D), cell(n.table.S), el("td", { textContent: n.table.memory }), change);
+      tr.append(el("th", {}, el("b", { textContent: n.title }), el("span", { textContent: ` ${n.year}` })), el("td", { textContent: n.table.slope }), cell(n.table.D), cell(n.table.S), el("td", { textContent: n.table.memory }), el("td", { className: "num", textContent: n.state == null ? "varies" : `${n.state * 120} MB` }), change);
       body.append(tr);
     }
     t.append(body);

@@ -101,6 +101,17 @@ mrow.old{background:color-mix(in oklab,var(--m0) 22%,transparent);border-radius:
 .pfp dt{display:flex;align-items:center}.pfp .dot{width:9px;height:9px}
 .bars{display:grid;gap:5px}.bars .small{margin:0}.bar{display:grid;grid-template-columns:minmax(90px,max-content) 1fr minmax(70px,max-content);gap:10px;align-items:center;font-size:14px}
 .bar i{display:block;height:12px;background:var(--plane);border-radius:2px;overflow:hidden}.bar b{display:block;height:100%;border-radius:2px}.bar span:last-child{font-variant-numeric:tabular-nums;color:var(--soft)}
+/* the start page, the card's table of contents, PyTorch, saving charts, progress */
+.brand{color:inherit;text-decoration:none}body.home main>*:not(.home){display:none}
+.home{display:grid;gap:16px;max-width:1100px;margin:24px auto 40px}.home h2{font-size:34px;margin:0}.home .lead{font-size:19px;color:var(--soft);margin:0;max-width:70ch}
+.doors{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}.door{display:grid;gap:8px;padding:20px;border:1px solid var(--rule);border-radius:6px;color:inherit;text-decoration:none;min-height:150px;align-content:start}
+.door:hover,.door:focus{border-color:var(--ink);background:var(--plane)}.door b{font-size:22px}.door span{color:var(--soft);line-height:1.45}
+.toc{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:4px 12px;padding:8px 0;background:var(--bg);border-bottom:1px solid var(--rule);font-size:13px}.toc a{color:var(--soft);text-decoration:none;padding:3px 0;border-radius:0;white-space:nowrap;flex:none}#node h4{scroll-margin-top:48px}@media(max-width:640px){.toc{flex-wrap:nowrap;overflow-x:auto;gap:14px}}.toc a:hover{color:var(--ink);text-decoration:underline}
+.torchbox{position:relative}.torch{margin:0;padding:10px 12px;background:var(--plane);border-radius:4px;overflow-x:auto;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre}.torchbox button{position:absolute;top:6px;right:6px;min-height:0;padding:3px 10px;font-size:13px}
+.saves{margin-left:auto;display:inline-flex;gap:10px}.charts figcaption{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.tnode.done b::after{content:" ✓";color:var(--m2)}#tally{color:var(--ink)!important}.compare .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+#share{margin-top:6px}
+.ecekey{list-style:none;margin:4px 0 0;padding:0;font-size:13px;display:grid;gap:2px;font-variant-numeric:tabular-nums}.ecekey b{margin-right:2px}
 /* teaching: the guess, myths, charts, the worked example, lecture mode, print */
 .guess{display:grid;gap:8px;padding:12px 14px;border:1px solid var(--ink);border-radius:4px}.guess p{margin:0}.guess .acts{margin:0}.guess .right{font-weight:600}.guess .wrong{font-weight:600}
 .guess .right::before{content:"✓ ";color:var(--m2)}.guess .wrong::before{content:"✗ ";color:var(--m1)}
@@ -111,7 +122,7 @@ button.link{justify-self:start;min-height:0;padding:2px 0;border:0;background:no
 .formulas{display:flex;flex-wrap:wrap;gap:6px 22px;padding:8px 12px;background:var(--plane);border-radius:4px}.formulas math{font-size:18px}
 .byhand{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}.byhand th,.byhand td{padding:6px 12px;border-bottom:1px solid var(--rule);text-align:right}.byhand th{color:var(--soft);font-weight:600}
 #checkout .verdict{margin:6px 0 0;font-weight:600}#checkout .right::before{content:"✓ ";color:var(--m2)}#checkout .wrong::before{content:"✗ ";color:var(--m1)}#checkout .small{color:var(--soft);font-size:13px}
-.treehead{position:relative}.lecturebtn{position:absolute;right:0;top:0}
+.treehead{position:relative}.lecturebtn{position:absolute;right:0;top:0}@media(max-width:760px){.lecturebtn{position:static;margin-top:8px}}
 .tablehead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
 .scale{color:var(--soft);font-size:13px;margin:0}
 body.lecture>header,body.lecture #treeintro,body.lecture .treeview,body.lecture #treemap,body.lecture .treehead h2{display:none}

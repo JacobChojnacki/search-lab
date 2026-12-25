@@ -352,6 +352,29 @@ def _note(text):
     return "".join(_math(p).replace(' displaystyle="true"', "") if k % 2 else _esc(p) for k, p in enumerate(parts))
 
 
+# The same optimizer in PyTorch, with the settings this lab uses, and what differs. state: numbers kept per weight.
+TORCH = {
+    "gd": ("torch.optim.SGD(model.parameters(), lr=1.0)\n# one step per pass over all the data: a DataLoader with batch_size=len(dataset)", 0, ""),
+    "sgd": ("torch.optim.SGD(model.parameters(), lr=1.0)\n# DataLoader(dataset, batch_size=16, shuffle=True)", 0, ""),
+    "momentum": ("torch.optim.SGD(model.parameters(), lr=0.3, momentum=0.9)", 1, "PyTorch uses the same form: v <- mu v + g, w <- w - lr v."),
+    "nesterov": ("torch.optim.SGD(model.parameters(), lr=0.3, momentum=0.9, nesterov=True)", 1, "Same form: the step is g + mu v."),
+    "adagrad": ("torch.optim.Adagrad(model.parameters(), lr=1.0, eps=1e-8)", 1, "PyTorch's default eps is 1e-10."),
+    "rmsprop": ("torch.optim.RMSprop(model.parameters(), lr=0.1, alpha=0.9, eps=1e-8)", 1, "PyTorch's default alpha (our beta) is 0.99."),
+    "adam": ("torch.optim.Adam(model.parameters(), lr=0.1, betas=(0.9, 0.999), eps=1e-8)", 2, "The lab's rate is high because the networks are tiny; 1e-3 is the usual start."),
+    "nadam": ("torch.optim.NAdam(model.parameters(), lr=0.1, betas=(0.9, 0.999))", 2, "PyTorch's NAdam keeps Dozat's momentum schedule, so it differs a little from the lab's."),
+    "adamw": ("torch.optim.AdamW(model.parameters(), lr=0.1, weight_decay=0.1)", 2, "Same decay: w <- w (1 - lr weight_decay). PyTorch's default weight_decay is 0.01."),
+    "shampoo": ("# not in PyTorch itself; Meta's Distributed Shampoo:\n# github.com/facebookresearch/optimizers", None,
+                "Real implementations cut big layers into blocks, because the matrices L and R grow with the square of a layer's sides."),
+    "lion": ("# pip install lion-pytorch\nfrom lion_pytorch import Lion\nLion(model.parameters(), lr=0.1, betas=(0.9, 0.99), weight_decay=0.1)", 1,
+             "Same decay as AdamW. Lion wants a rate 3 to 10 times smaller than AdamW's."),
+    "schedule_free": ("# pip install schedulefree\nimport schedulefree\nopt = schedulefree.AdamWScheduleFree(model.parameters(), lr=1.0, warmup_steps=0)\nopt.train()  # before training; opt.eval() before testing",
+                      2, "train() and eval() switch the weights between y and the average x."),
+    "muon": ("hidden = [p for n, p in model.named_parameters() if p.ndim == 2 and 'head' not in n]\nrest = [p for p in model.parameters() if all(p is not q for q in hidden)]\n"
+             "torch.optim.Muon(hidden, lr=0.1, momentum=0.95, nesterov=True,\n                 weight_decay=0.0, adjust_lr_fn=\"match_rms_adamw\")\ntorch.optim.AdamW(rest, lr=0.1)", 1,
+             "In PyTorch since 2.9. match_rms_adamw is the 0.2 sqrt(max(r, c)) scaling used here. Conv kernels must be reshaped to 2D first."),
+    "noise_muon": ("# not published: this lab's experiment", 1, ""),
+}
+
 # Common wrong beliefs, put right in one or two sentences
 MYTHS = {
     "gd": "Myth: the exact slope is always better. Per unit of work, a rough slope from a batch usually gets further.",
@@ -416,6 +439,7 @@ for _n in NODES:
               rule=[{"eq": _math(r[0], "old" if len(r) > 3 else "new"), "code": r[1], "why": _note(r[2]), "was": len(r) > 3} for r in _w["rule"]])
     _n["table"]["D"], _n["table"]["S"] = _math(_n["table"]["D"]), _math(_n["table"]["S"])
     _n["myth"] = MYTHS.get(_n["key"])
+    _n["torch"], _n["state"], _n["torch_note"] = TORCH[_n["key"]]
     _hand = _by_hand(_n["key"])
     if _hand:
         _hand["formula"] = [_math(f) for f in _hand["formula"]]
@@ -513,7 +537,41 @@ def recordings(seed=0, frames=70, workers=2):
     slim = {k: {"score": r["score"], "solvedAt": r["solvedAt"],
                 "frames": [{"e": f["e"], "c": f["c"], "ok": f.get("ok"), **({"t": f["t"]} if "t" in f else {})} for f in r["frames"]]}
             for k, r in runs.items()}
-    return {"seed": seed, "runs": slim, "hills": lands, "bands": bands, "spectrum": spectrum()}
+    return {"seed": seed, "runs": slim, "hills": lands, "bands": bands, "spectrum": spectrum(), "sharpness": sharpness()}
+
+
+def sharpness(rates=(0.5, 1.0), steps=500, every=10, seed=0):
+    """Full-batch gradient descent on the spiral: the largest curvature of the loss (top Hessian eigenvalue, by power
+    iteration on finite-difference Hessian-vector products) every `every` steps. It climbs until it reaches 2 / rate and
+    then hovers there: the edge of stability (Cohen et al. 2021)."""
+    import math
+    import random
+
+    from zto.lab.api import load
+
+    problem = load("spiral")
+    every_point = list(range(len(problem.points)))
+    slope = lambda w: problem.gradient(w, every_point)  # noqa: E731
+    out = {}
+    for rate in rates:
+        x, v, rows = problem.begin(seed), None, []
+        for step in range(steps):
+            g, loss = slope(x)
+            if step % every == 0:
+                rng = random.Random(step)
+                v = v or [rng.gauss(0, 1) for _ in x]
+                top = 0.0
+                for _ in range(12):
+                    size = math.sqrt(sum(a * a for a in v)) or 1.0
+                    v = [a / size for a in v]
+                    up, down = slope([a + 1e-3 * b for a, b in zip(x, v)])[0], slope([a - 1e-3 * b for a, b in zip(x, v)])[0]
+                    hv = [(a - b) / 2e-3 for a, b in zip(up, down)]
+                    top = sum(a * b for a, b in zip(hv, v))
+                    v = hv
+                rows.append([step, float(f"{loss:.4g}"), float(f"{top:.4g}")])
+            x = [a - rate * b for a, b in zip(x, g)]
+        out[str(rate)] = rows
+    return out
 
 
 GRID = [round(50 * (30_000 / 50) ** (i / 39)) for i in range(40)]  # examples seen, spaced evenly on a log scale

@@ -67,7 +67,7 @@ const Code = (() => {
       const R = await Engine.ask({ op: "check", source: S[K].code, key });
       const row = R.rows.at(-1), fmt = c => c == null ? "nothing" : (+c).toPrecision(6);
       out.replaceChildren(R.same
-        ? el("p", { className: "verdict right", textContent: `Exact match: your code trains like ${R.title}, step for step (the same loss after ${R.rows.map(r => num(r.examples)).join(", ")} examples).` })
+        ? (Tree.passed(key), el("p", { className: "verdict right", textContent: `Exact match: your code trains like ${R.title}, step for step (the same loss after ${R.rows.map(r => num(r.examples)).join(", ")} examples).` }))
         : el("p", { className: "verdict wrong", textContent: `${R.rows.length > 1 ? `The same until ${num(R.rows.at(-2).examples)} examples, then` : "Already after 64 examples"} the losses part: yours ${fmt(row.mine)}, ${R.title} ${fmt(row.theirs)}. Compare your lines with the rule on ${R.title}'s card.` }),
         el("p", { className: "small", textContent: `Both on Two moons, the same first weights and batches. Settings given to your code: ${Object.entries(R.settings).map(([k, v]) => `${k} = ${v}`).join(", ") || "none"}.` }));
     } catch (e) { out.textContent = ""; failed(e.message); }

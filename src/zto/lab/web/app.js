@@ -76,6 +76,7 @@ function buildPanels() {
     const head = el("header"); head.append(el("span", { className: "badge", textContent: LETTER[i] || i + 1 }), pick, el("span", { className: "set" }));
     card.append(head, el("canvas", { ariaLabel: "Search in progress" }), el("div", { className: "gauge", hidden: K !== "harvest" && K !== "network" }), el("div", { className: "now" }),
       el("p", { className: "note" }), el("p", { className: "picture" }),
+      ...(REPLAY || K !== "network" ? [] : [el("button", { className: "how", textContent: "Where do 8 runs disagree?", onclick: () => ensemble(i) })]),
       ...(REPLAY ? [] : [el("button", { className: "how", textContent: "How it works: equations and code", onclick: () => { guidePick = i; guide(); $("guide").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" }); } })]),
       el("details", {}, el("summary", { textContent: "Settings" }), el("div", { className: "knobs" })));
     return card;
@@ -83,6 +84,18 @@ function buildPanels() {
   for (let i = 0; i < many; i++) if (!REPLAY) knobs(i); else panel(i).querySelector("select").disabled = true;
 }
 const panel = i => $("panels").children[i];
+async function ensemble(i) { // the same method from 8 first weights: where their answers differ, the network does not know
+  const s = S[K], R = s.runs[i], note = panel(i).querySelector(".note"); if (!R || !Engine.ready) return say("Wait until this run has finished and Python is ready.");
+  const fields = [], spec = s.draft || s.spec;
+  for (let seed = 1; seed <= 8; seed++) {
+    note.textContent = `Training run ${seed} of 8…`;
+    const r = await Engine.run({ op: "solve", problem: spec, method: s.methods[i], source: s.methods[i] === "own" ? s.code : undefined, budget: s.budget, seed: s.seed + seed, params: s.params[i] });
+    const x = [...r.frames].reverse().find(f => f.x)?.x; if (x) fields.push(netField(s.P, x, 56));
+    if (s.runs[i] !== R) return; // the panel changed meanwhile
+  }
+  R._ens = fields; note.textContent = "Flat map, shaded where the 8 runs disagree: there the network does not know. Pale: all 8 agree.";
+  if (!s.flat) { s.flat = true; about(); shown = []; } refresh();
+}
 /* ---- how the four methods work: their idea, and their rule as equations beside the Python that does it ---- */
 let guidePick = 0;
 function guide() {
@@ -102,10 +115,10 @@ function guide() {
   box.replaceChildren(
     el("header", {}, el("h3", { textContent: m.title }), el("p", { className: "picture", textContent: net ? tree.picture : m.picture }),
       ...(catalog.families?.[m.family] ? [el("p", { className: "small", textContent: catalog.families[m.family] })] : [])),
-    el("dl", { className: "fixes pfp" },
+    ...(net ? Tree.parts(tree, false) : [el("dl", { className: "fixes pfp" },
       ...(g.problem ? [el("dt", {}, dot(0), "Problem"), el("dd", { textContent: g.problem })] : []),
       el("dt", {}, dot(1), "Fix"), el("dd", { className: "fix", textContent: g.fix }),
-      el("dt", { textContent: "Price" }), el("dd", { textContent: g.price })),
+      el("dt", { textContent: "Price" }), el("dd", { textContent: g.price }))]),
     el("h4", { textContent: "The rule" }),
     ...(from ? [el("p", { className: "small" }, el("span", { className: "key old", textContent: `what ${from} did` }), " → ", el("span", { className: "key new", textContent: `what ${m.title} does instead` }))] : []),
     Tree.ruleBox(g.rule, net ? "Python, as in the editor" : g.tree ? "Python, as in the editor (x for w)" : "Python sketch: the core lines"),
@@ -185,7 +198,7 @@ function paint() {
     if (!R) { g.fillStyle = C.plane; g.fillRect(0, 0, w, h); const bad = s.failed[i]; now.textContent = bad ? "Stopped by an error" : "Working"; note.textContent = bad || ""; note.classList.toggle("over", !!bad); return; }
     stage3d(canvas, s.P, R, tag, i) || DRAW[K](g, w, h, s.P, R, tag, C.m[i % 4]);
     const f = R.frames[tag], over = tag === R.frames.length - 1;
-    const won = clock >= 1 && winner() === i, left = el("span", { textContent: over ? R.score : figure(f, R, tag) });
+    const won = clock >= 1 && winner() === i, left = el("span", { textContent: over && !(K === "network" && s.P.measures) ? R.score : figure(f, R, tag) });
     if (won) left.append(el("span", { className: "won", textContent: "Best of the four" }));
     now.replaceChildren(left, el("span", { textContent: over ? `${num(R.effort)} used` : "" }));
     note.classList.toggle("over", over); note.textContent = f.n ? f.n[0].toUpperCase() + f.n.slice(1) : "";
@@ -213,10 +226,12 @@ function winner() { // the best valid result; between equals, the one that got t
 function figure(f, R, k) {
   if (K === "maze") { const near = R._near[k]; return near === 0 ? `Exit found, path ${f.b ?? ""}` : near == null ? "Exit not reached yet" : `${num(near)} steps left at best`; }
   if (f.b == null) return "Building the first solution";
-  if (K === "network") return `Loss ${f.c >= 100 ? "far too high" : f.c < 1e-4 ? "below 0.0001" : +f.c.toPrecision(2)}${f.ok != null ? `, ${Math.round(100 * f.ok)}% right` : ""}`;
+  if (K === "network") { const m = f.m || carriedM(R, k); return `Loss ${f.c >= 100 ? "far too high" : f.c < 1e-4 ? "below 0.0001" : +f.c.toPrecision(2)}${m ? `, held-out Dice ${m.dice}, recall ${Math.round(100 * m.recall)}%` : f.ok != null ? `, ${Math.round(100 * f.ok)}% right` : ""}`; }
   if (K === "harvest") return `Best ${num(S[K].P.total - f.b)} of ${num(S[K].P.total)}`;
   return K === "tsp" || K === "flight" ? `Best ${f.b >= 100 ? num(f.b) : f.b.toFixed(1)}${K === "flight" ? " m" : ""}` : `Best ${f.b.toPrecision(3)}`;
 }
+
+const carriedM = (R, k) => { for (let j = k; j >= 0; j--) if (R.frames[j].m) return R.frames[j].m; return null; }; // the last report before frame k
 
 /* ---- charts ---- */
 const NS = "http://www.w3.org/2000/svg";
@@ -241,7 +256,8 @@ function charts() {
   for (const [R] of live) if (!R._near) { let m = null; R._near = R.frames.map(f => { if (f.d != null) m = m === null ? f.d : Math.min(m, f.d); return m; }); }
   const words = {
     landscape: ["Height above the lowest point", "Best so far, against effort. Both axes are logarithmic; lower is better.", "Every step, by distance and height", "Left is close to the lowest point. A method that only goes down cannot cross a ridge to get further left."],
-    network: ["Loss over all points", "Measured now and then for this chart, against examples seen. Both axes are logarithmic; lower is better.", "How far the weights travelled", "All methods start on the left, from the same random weights. A line that runs level goes far without learning; one that drops early found something good close by."],
+    network: P.measures ? ["Loss over all points", "Solid: the training points. Dashed: the held-out points, which the training never sees. Both axes are logarithmic; lower is better.", "Does the network mean what it says?", "Held-out points in ten bins of confidence. An honest network is right 90% of the time when it says 90%: on the diagonal. Number: the calibration error now, and after temperature scaling."] :
+      ["Loss over all points", P.test ? "Measured now and then for this chart, against examples seen; dashed: held-out points. Both axes are logarithmic; lower is better." : "Measured now and then for this chart, against examples seen. Both axes are logarithmic; lower is better.", "How far the weights travelled", "All methods start on the left, from the same random weights. A line that runs level goes far without learning; one that drops early found something good close by."],
     maze: ["Steps left to the exit", "Closest the method has come, along the real corridors, against effort (logarithmic).", "What the compass says against the truth", "Down is closer as the crow flies, left is closer along the corridors. In a trap, the way left first goes up."],
     flight: ["Cost of the best flight", "Metres flown plus climbing, with a heavy price for every metre inside a building. The dashed line is the best flight known.", "Flights tried, by distance from the best one", "Left is close to the best known path. A flight stuck in a wall sits high up and cannot move left without a jump."],
     tsp: ["Length of the best tour", "Against effort (logarithmic). The dashed line is the best tour known.", "Tours visited, by likeness and length", "Left means sharing more roads with the best known tour. Good tours resemble each other, so the cloud slopes like a valley."],
@@ -265,6 +281,8 @@ function charts() {
     if (!pts.length) continue;
     let d = `M${A.X(pts[0][0])},${A.Y(pts[0][1])}`; for (const p of pts.slice(1)) d += `H${A.X(p[0]).toFixed(1)}V${A.Y(p[1]).toFixed(1)}`;
     svg.append(sv("path", { d, fill: "none", stroke: `var(--m${i % 4})`, "stroke-width": 2, "stroke-linejoin": "round" }));
+    const R = series.find(q => q[0] === i)[2], held = K === "network" && P.test ? R.frames.filter(f => f.t != null).map(f => [Math.max(from_(), f.e), Math.max(1e-5, f.t)]) : [];
+    if (held.length > 1) { let t = `M${A.X(held[0][0])},${A.Y(held[0][1])}`; for (const q of held.slice(1)) t += `L${A.X(q[0]).toFixed(1)},${A.Y(q[1]).toFixed(1)}`; svg.append(sv("path", { d: t, fill: "none", stroke: `var(--m${i % 4})`, "stroke-width": 1.5, "stroke-dasharray": "5 4", opacity: .9 })); }
     const e = pts[pts.length - 1]; ends.push({ i, x: A.X(e[0]) + 11, y: A.Y(e[1]) });
   }
   spread(ends, A); ends.forEach(e => badge(svg, e.x, e.y, e.i));
@@ -278,7 +296,24 @@ function spread(ends, A) { // keep the letters at the line ends apart
   for (const e of ends) e.y = Math.max(A.m.t + 8, Math.min(A.h - A.m.b - 4, e.y));
 }
 let headDots = [];
+function reliability(live) { // confidence against share right, on the held-out points, at the end of each run
+  const rows = [], svg = $("chart2"), A = axes(svg, v => (v - .5) / .5, v => v, [.5, .6, .7, .8, .9, 1], [0, .25, .5, .75, 1], "confidence the network states"); headDots = [];
+  svg.setAttribute("aria-label", $("c2t").textContent);
+  svg.append(sv("line", { x1: A.X(.5), y1: A.Y(.5), x2: A.X(1), y2: A.Y(1), stroke: "var(--soft)", "stroke-dasharray": "4 4" }));
+  live.forEach(([R, i], n) => {
+    const m = [...R.frames].reverse().find(f => f.m)?.m; if (!m) return;
+    // a bin with only a few points says little: it is drawn, but small and not joined
+    const pts = m.bins.filter(b => b[2]).map(b => [A.X(b[0]), A.Y(b[1]), b[2]]), c = `var(--m${i % 4})`, solid = pts.filter(p => p[2] >= 5);
+    if (solid.length > 1) svg.append(sv("polyline", { points: solid.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "), fill: "none", stroke: c, "stroke-width": 2, "stroke-opacity": .8 }));
+    pts.forEach(p => svg.append(sv("circle", { cx: p[0], cy: p[1], r: 2 + Math.sqrt(p[2]) * .6, fill: c, "fill-opacity": p[2] >= 5 ? .7 : .25, stroke: "var(--bg)", "stroke-width": 1.5 })));
+    rows.push(el("li", {}, el("b", { textContent: LETTER[i], style: `color:var(--m${i % 4})` }), ` ${R.title}: ${m.ece} → ${m.eceT} after dividing by T = ${m.temp}`));
+  });
+  let key = svg.parentNode.querySelector(".ecekey"); if (!key) { key = el("ul", { className: "ecekey" }); svg.after(key); }
+  key.replaceChildren(el("li", { className: "small", textContent: "Calibration error (ECE), as is → after temperature scaling:" }), ...rows);
+}
 function valley(live) {
+  if (K === "network" && S[K].P.measures) return reliability(live);
+  $("chart2").parentNode.querySelector(".ecekey")?.remove();
   const all = live.flatMap(([R]) => R.frames.filter(f => f.d != null && f.h != null).map(f => [f.d, f.h])); headDots = [];
   const svg = $("chart2"); if (!all.length) { svg.replaceChildren(sv("text", { x: 12, y: 30 }, K === "maze" ? "The exit cannot be reached, so there is nothing to measure against." : "Nothing to show for these methods.")); return; }
   const sorted = all.map(p => p[1]).sort((a, b) => a - b), lo = K === "maze" ? 0 : Math.min(0, sorted[0]) < 0 ? sorted[0] : K === "tsp" || K === "flight" ? sorted[0] * .97 : 0, hi = (K === "tsp" || K === "flight" ? sorted[sorted.length * .9 | 0] : K === "network" ? Math.min(2, sorted.at(-1)) : sorted[sorted.length - 1]) || 1, xm = Math.max(...all.map(p => p[0])) || 1;
@@ -298,6 +333,20 @@ function valley(live) {
   hover(svg, (px, py) => { let near = null; for (const h of headDots) for (const p of h.pts) { const d = (p[0] - px) ** 2 + (p[1] - py) ** 2; if (d < 400 && (!near || d < near.d)) near = { d, h, p }; } if (!near) return ""; const f = near.h.R.frames[near.p[2]]; return `<b>${esc(near.h.R.title)}</b><br>after ${num(f.e)} ${esc(unit())}<br>${esc(f.n || "")}`; });
 }
 function heads(e) { for (const { R, pts, g } of headDots) { const k = frameAt(R, e); let p = pts[0]; for (const q of pts) { if (q[2] > k) break; p = q; } g.setAttribute("transform", `translate(${p[0]},${p[1]})`); } }
+function saveChart(svg, name, png) { // the chart with its colours written in, as SVG or PNG
+  const css = getComputedStyle(document.documentElement), copy = svg.cloneNode(true), [w, h] = [svg.clientWidth || 600, svg.clientHeight || 300];
+  copy.setAttribute("xmlns", NS); copy.setAttribute("width", w); copy.setAttribute("height", h);
+  const fill = v => v && v.includes("var(") ? v.replace(/var\((--[\w-]+)\)/g, (_, n) => css.getPropertyValue(n).trim()) : v;
+  copy.querySelectorAll("*").forEach(e => { for (const a of ["stroke", "fill", "style"]) if (e.getAttribute(a)) e.setAttribute(a, fill(e.getAttribute(a))); if (e.tagName === "text" && !e.getAttribute("fill")) e.setAttribute("fill", css.getPropertyValue("--soft").trim()); });
+  copy.insertBefore(sv("rect", { width: w, height: h, fill: css.getPropertyValue("--bg").trim() }), copy.firstChild); copy.setAttribute("font-family", "Hanken Grotesk, system-ui, sans-serif"); copy.setAttribute("font-size", "12");
+  const text = new XMLSerializer().serializeToString(copy), down = (url, ext) => Object.assign(document.createElement("a"), { href: url, download: `${name}.${ext}` }).click();
+  if (!png) return down(URL.createObjectURL(new Blob([text], { type: "image/svg+xml" })), "svg");
+  const img = new Image(); img.onload = () => { const c = document.createElement("canvas"); c.width = w * 2; c.height = h * 2; const g = c.getContext("2d"); g.scale(2, 2); g.drawImage(img, 0, 0); down(c.toDataURL("image/png"), "png"); };
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text);
+}
+document.querySelectorAll(".charts figure").forEach((fig, i) => fig.querySelector("figcaption").append(el("span", { className: "saves" },
+  el("button", { className: "link", textContent: "PNG", onclick: () => saveChart(fig.querySelector("svg"), `${TAB[K]}-${i ? "second" : "progress"}-chart`, true) }),
+  el("button", { className: "link", textContent: "SVG", onclick: () => saveChart(fig.querySelector("svg"), `${TAB[K]}-${i ? "second" : "progress"}-chart`, false) }))));
 function hover(svg, text) {
   svg.onpointermove = ev => { const b = svg.getBoundingClientRect(), t = text(ev.clientX - b.left, ev.clientY - b.top), tip = $("tip"); tip.hidden = !t; if (!t) return; tip.innerHTML = t; tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, ev.clientX + 14) + "px"; tip.style.top = Math.max(8, ev.clientY - tip.offsetHeight - 10) + "px"; };
   svg.onpointerleave = () => $("tip").hidden = true;
@@ -391,7 +440,8 @@ function buildFields() {
     const pick = (id, options, value, set) => { const s = el("select", { id }, ...options.map(([v, t]) => el("option", { value: v, textContent: t }))); if (![...s.options].some(o => o.value === value)) s.prepend(el("option", { value, textContent: value.replaceAll(",", ", ") })); s.value = value; if (set) s.onchange = () => { remember(); set(s.value); commit(true); }; return s; };
     const hidden = pick("hidden", [["3", "3"], ["8", "8"], ["8,8", "8, 8"], ["16,16", "16, 16"], ["6,6,6,6", "6, 6, 6, 6"]], d.hidden?.join() || S[K].P.sizes.slice(1, -1).join(), v => editable().hidden = v.split(",").map(Number));
     const act = pick("act", [["tanh", "tanh"], ["relu", "ReLU"], ["sigmoid", "sigmoid"]], d.activation || S[K].P.activation, v => editable().activation = v), form = pick("form", [["spiral", "Spiral"], ["moons", "Two moons"], ["island", "Island"]], "spiral"), n = size(20, 400, 160);
-    box.append(el("p", { className: "small", textContent: "Draw points of either kind, then watch the network learn them." }), el("div", { className: "pair" }, field("Hidden layers", hidden), field("Activation", act)), el("div", { className: "pair" }, field("Shape", form), field("Points", n)),
+    const loss = pick("loss", [["cross-entropy", "Cross-entropy"], ["focal", "Focal"], ["dice", "Dice alone"], ["dice + cross-entropy", "Dice + cross-entropy"]], d.loss || S[K].P.loss || "cross-entropy", v => editable().loss = v);
+    box.append(el("p", { className: "small", textContent: "Draw points of either kind, then watch the network learn them." }), el("div", { className: "pair" }, field("Hidden layers", hidden), field("Activation", act)), el("div", { className: "pair" }, field("Loss", loss), el("div")), el("div", { className: "pair" }, field("Shape", form), field("Points", n)),
       random("Random points", n, () => ({ shape: form.value, hidden: hidden.value.split(",").map(Number), activation: act.value })));
   } else if (K === "maze") {
     const n = size(9, 61, 31), loops = el("select", { id: "loops" }, ...[["0", "One path only"], ["0.08", "A few loops"], ["0.25", "Many loops"]].map(([v, t]) => el("option", { value: v, textContent: t }))); loops.value = "0.08";
@@ -502,6 +552,12 @@ const LABS = {
     ["Batch of 1, 8, 32 or 128", "The same SGD and the same number of examples: many shaky steps, or a few steady ones. With a batch of 1, some seeds shake the network to pieces.", "spiral", ["sgd", "sgd", "sgd", "sgd"], [{ rate: .3, batch: 1 }, { rate: .3, batch: 8 }, { rate: .3, batch: 32 }, { rate: .3, batch: 128 }]],
     ["Muon with and without a gate", "Our own experiment. Muon turns every direction of a layer up to the same loudness, noise included; the gate turns up only what stands above the measured noise. At a fitting rate (A, B) the two end about level over many seeds. At three times that rate (C, D) the gate ends lower, but above A.", "noisy", ["muon", "noise_muon", "muon", "noise_muon"], [{ rate: .1 }, { rate: .1 }, { rate: .3 }, { rate: .3 }]],
     ["Adam at four rates", "From far too low to far too high, ten times more each. Nothing else you can choose matters as much.", "spiral", ["adam", "adam", "adam", "adam"], [{ rate: .001 }, { rate: .01 }, { rate: .1 }, { rate: 1 }]],
+    ["Small lesion", "One point in 25 is positive, as with lesion voxels. Watch held-out Dice and recall in the panels, not the loss: a network can be 96% right and miss the lesion. Then try the focal loss under “Your problem”: it turns down the points the network already gets right, so the few lesion points count for more.", "lesion", ["sgd", "adam", "adamw", "muon"]],
+    ["Dice + cross-entropy", "Soft Dice counts the lesion and the healthy tissue as equally important. Alone it gets stuck here: every optimizer settles on “healthy everywhere”, because its slope vanishes once the outputs saturate (switch the loss to “Dice alone” to see it). Added to cross-entropy, as nnU-Net trains, it finds the lesion, except Adam at its default rate (B), which falls into the same trap in most runs; at a third of the rate (C) it did not in any.", "lesion_dice", ["sgd", "adam", "adam", "muon"], [{}, {}, { rate: 0.03 }, {}]],
+    ["Learning the wrong labels", "15% of the training labels are flipped, as when annotators disagree; the held-out labels are clean. Look at the calibration chart: all four are less sure than they should be on clean labels (above the diagonal), and dividing by a temperature below 1 fixes most of it. Weight decay (B) does not help here.", "flipped", ["adam", "adamw", "sgd", "lion"], [{}, { decay: 0.1 }, {}, {}]],
+    ["Another scanner", "Held-out points from a different scanner: the same shapes, larger and shifted. The training loss goes to zero for everybody; the held-out loss tells who learned a shape that survives the move.", "scanner", ["sgd", "adam", "adamw", "muon"]],
+    ["Real data: breast cancer", "569 real cases (Wolberg et al., UCI, CC BY 4.0), squeezed to two numbers. Malignant is light; 169 cases are held out. Watch calibration: a confident model is not always a right one.", "cancer", ["sgd", "adam", "adamw", "muon"]],
+    ["Batch of 2, as in 3D MRI", "A 3D scan leaves room in memory for a batch of 1 or 2. Adam with batch 2 (A) is a lottery: in half of our runs it stalled near a loss of 0.1 (change the seed under “Your problem” to see). Adding up the slopes of 8 such batches before each step (B) trains exactly like a batch of 16, every time; clipping each slope to length 1 (C) reached the bottom in every run. SGD with batch 2 (D) copes at a lower rate.", "spiral", ["adam", "adam", "adam", "sgd"], [{ batch: 2 }, { batch: 2, accumulate: 8 }, { batch: 2, clip: 1 }, { batch: 2, rate: 0.3 }]],
     ["A falling rate", "The same Adam and SGD with a constant rate (A, B), and with a short warmup followed by a rate that falls like a cosine to zero (C, D). The falling rate lets them settle at the end instead of rattling around the bottom.", "spiral", ["adam", "sgd", "adam", "sgd"], [{}, {}, { schedule: "warmup + cosine" }, { schedule: "warmup + cosine" }]],
     ["Three new ones", "Lion keeps only the sign, Schedule-Free AdamW averages its own path, Shampoo is Adagrad for whole layers. Against AdamW, on the deep network where slopes fade.", "deep", ["adamw", "lion", "schedule_free", "shampoo"]],
     ["Look ahead or not", "Momentum with its Nesterov version, Adam with its Nesterov version. The difference is real, and small.", "spiral", ["momentum", "nesterov", "adam", "nadam"]],
@@ -577,7 +633,24 @@ $("flat").onclick = () => { S[K].flat = !S[K].flat; about(); shown = []; paint()
 $("budget").onchange = () => { S[K].budget = +$("budget").value; solve(); };
 $("seed").onchange = () => { S[K].seed = Math.max(0, Math.floor(+$("seed").value) || 0); solve(); };
 $("run").onclick = () => { S[K].seed = Math.floor(Math.random() * 1e6); $("seed").value = S[K].seed; solve(); };
+const b64 = text => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64 = code => new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)));
+function shareLink() { // the problem, the four methods and their settings, the effort and the seed, in the address
+  const s = S[K], spec = s.draft || s.spec, own = s.methods.includes("own");
+  const state = { k: K, spec, m: s.methods, p: s.params, b: s.budget, s: s.seed, ...(own ? { c: s.code } : {}) };
+  const url = `${location.href.split("#")[0]}#${TAB[K]}?x=${b64(JSON.stringify(state))}`;
+  (navigator.clipboard?.writeText(url) || Promise.reject()).then(() => say("Link copied: it opens this experiment, with these methods, settings and seed."), () => prompt("Copy this link:", url));
+}
+function readShared() {
+  const at = location.hash.indexOf("?x="); if (at < 0) return null;
+  try { const st = JSON.parse(unb64(location.hash.slice(at + 3))); return KINDS[TAB[st.k]] ? st : null; } catch { return null; } finally { history.replaceState(null, "", location.hash.slice(0, at)); }
+}
+$("share").onclick = shareLink;
+function openHome() { Game.close(); Tree.close(); document.body.classList.add("home"); $("home").hidden = false; if (location.hash !== "#home") history.replaceState(null, "", "#home"); }
+function closeHome() { document.body.classList.remove("home"); $("home").hidden = true; }
 function route() { // the game is a page of its own; the six worlds share the lab
+  if (location.hash === "#home") { if (route.ready) openHome(); return true; }
+  closeHome();
   if (location.hash === "#game") { if (Game.levels) Game.open(); return true; }
   if (location.hash.startsWith("#optimizers")) { if (route.ready) Tree.open(location.hash.split("/")[1]); return true; }
   if (location.hash === "#lab") { history.replaceState(null, "", `#${TAB[K]}`); if (route.ready) show(K); return true; }
@@ -618,8 +691,11 @@ document.fonts?.ready.then(redraw);
   const played = await (hosted ? get("game.json") : Engine.ask({ op: "game" })).catch(() => null); // the five levels are recorded, so the game does not wait for Python
   if (played) { Game.levels = played.levels; Game.hands(); } else $("gametab").hidden = true;
   requestAnimationFrame(tick);
+  const shared = readShared(); // an experiment someone sent as a link
+  if (shared) (old.kinds ||= {})[shared.k] = { spec: shared.spec, methods: shared.m, params: shared.p, budget: shared.b, seed: shared.s, code: shared.c ?? old.kinds?.[shared.k]?.code };
+  const home = !location.hash && !old.tab; // a first visit starts at the three doors
   const reading = location.hash.startsWith("#optimizers") || (!location.hash && old.tab === "optimizers");
-  if (played && !reading && (location.hash === "#game" || (!fromHash() && location.hash !== "#lab" && (!old.tab || old.tab === "game")))) Game.open();
+  if (played && !reading && !home && location.hash !== "#home" && (location.hash === "#game" || (!fromHash() && location.hash !== "#lab" && (!old.tab || old.tab === "game")))) Game.open();
   for (const list of Object.values(catalog.methods)) list.unshift({ key: "own", title: "My method", family: "your own", picture: "Your own code.", params: [] });
   Code.open = !!old.coding; Code.hands();
   bench = await get("benchmark.json").catch(() => null);
@@ -634,6 +710,7 @@ document.fonts?.ready.then(redraw);
   route.ready = true;
   if (!Game.on || fromHash()) show(fromHash() || (KINDS[TAB[old.tab]] ? old.tab : reading ? "network" : "landscape"));
   if (reading) Tree.open(location.hash.split("/")[1]);
+  if (home || location.hash === "#home") openHome();
   try { await started; $("engine").textContent = "Ready"; Game.ready(); if (solve.queued) solve(...solve.queued); }
   catch (e) { $("engine").textContent = "Playback only"; say(`The Python engine did not start (${e.message}). The recorded runs still play; to solve your own problems run “zto lab” from the repository.`); }
 })();

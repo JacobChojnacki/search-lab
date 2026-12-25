@@ -291,23 +291,28 @@ def muon(problem, lr, beta=0.95, gate=None):
 # ---- training ----
 
 
-SCHEDULES = ("constant", "warmup + cosine")
+SCHEDULES = ("constant", "warmup + cosine", "range test")
 
 
 def factor(schedule, progress):
     """How much of the learning rate to use now. Warmup: up over the first 5% of the effort; then down to zero like a cosine."""
     if schedule == "constant":
         return 1.0
+    if schedule == "range test":  # Smith 2017: the rate grows from 1/10,000 of the setting to ten times it
+        return 1e-4 * 1e5**progress
     if progress < 0.05:
         return (progress + 0.0025) / 0.0525
     return 0.5 * (1 + math.cos(math.pi * min(1.0, (progress - 0.05) / 0.95)))
 
 
-def train(problem, run, step, batch, decay=0.0, schedule="constant"):
-    """Walk through the points in random order, a batch at a time. One pass over all of them is an epoch."""
+def train(problem, run, step, batch, decay=0.0, schedule="constant", clip=0.0, accumulate=1):
+    """Walk through the points in random order, a batch at a time. One pass over all of them is an epoch.
+
+    `clip`: if the slope is longer than this, shorten it to this length. `accumulate`: average the slopes of this many
+    batches before taking one step, as when a 3D scan leaves room for a batch of 2 only."""
     x = first = problem.begin(run.seed)
     n = len(problem.points)
-    batch, order, steps, last = min(batch, n), [], 0, None
+    batch, order, steps, last, saved = min(batch, n), [], 0, None, []
     measure(problem, run, x, first, None, "the first random weights")
     while True:
         if len(order) < batch:
@@ -319,6 +324,15 @@ def train(problem, run, step, batch, decay=0.0, schedule="constant"):
             move = step(g, z)
         else:
             g, loss = problem.gradient(x, chosen)
+            if accumulate > 1:
+                saved.append(g)
+                if len(saved) < accumulate:
+                    continue
+                g, saved = [sum(col) / len(saved) for col in zip(*saved)], []
+            if clip:
+                size = math.sqrt(sum(v * v for v in g))
+                if size > clip:
+                    g = [v * clip / size for v in g]
             move = step(g)
         if decay:
             move = [a - decay * b for a, b in zip(move, x)]
@@ -354,6 +368,8 @@ def measure(problem, run, x, first, move, note):
     cost = problem.cost(x)
     run.offer(x, cost)
     held = {"t": float(f"{problem.test_cost(x):.4g}")} if problem.test else {}
+    if getattr(problem, "measures", False):
+        held["m"] = problem.report(x)
     run.frame(x, cost, note, force=True, u=move and problem.per_layer(move), d=float(f"{math.dist(x, first):.4g}"), h=float(f"{cost:.4g}"),
               ok=round(problem.right(x), 3), **held)
 
@@ -387,6 +403,8 @@ def train_schedule_free(problem, run, lr, beta=0.9, beta2=0.999, decay=0.0, batc
 NETWORK = ("network",)
 BATCH = Param("batch", "Batch size", 16, 1, 128, log=True, integer=True)
 SCHEDULE = Param("schedule", "Rate schedule", "constant", choices=SCHEDULES)
+CLIP = Param("clip", "Clip slope length (0: off)", 0.0, 0.0, 10.0)
+ACCUMULATE = Param("accumulate", "Batches per step", 1, 1, 16, log=True, integer=True)
 
 
 def _rate(default):
@@ -396,75 +414,75 @@ def _rate(default):
 
 
 @method("sgd", "SGD", "one rate for all", NETWORK, "A walker who feels the slope through a shaking hand and trusts every reading.",
-        (_rate(1.0), BATCH, SCHEDULE))
-def train_sgd(problem, run, rate=1.0, batch=16, schedule="constant"):
-    return train(problem, run, sgd(rate), batch, schedule=schedule)
+        (_rate(1.0), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_sgd(problem, run, rate=1.0, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, sgd(rate), batch, schedule=schedule, clip=clip, accumulate=accumulate)
 
 
 @method("momentum", "SGD with momentum", "one rate for all", NETWORK,
         "A heavy ball: the shaking cancels out, the common direction adds up.",
-        (_rate(0.3), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE))
-def train_momentum(problem, run, rate=0.3, beta=0.9, batch=16, schedule="constant"):
-    return train(problem, run, momentum(rate, beta), batch, schedule=schedule)
+        (_rate(0.3), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_momentum(problem, run, rate=0.3, beta=0.9, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, momentum(rate, beta), batch, schedule=schedule, clip=clip, accumulate=accumulate)
 
 
 @method("nesterov", "Nesterov momentum", "one rate for all", NETWORK,
         "The heavy ball with a look around the corner: it brakes before the bend, not after it.",
-        (_rate(0.3), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE))
-def train_nesterov(problem, run, rate=0.3, beta=0.9, batch=16, schedule="constant"):
-    return train(problem, run, nesterov(rate, beta), batch, schedule=schedule)
+        (_rate(0.3), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_nesterov(problem, run, rate=0.3, beta=0.9, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, nesterov(rate, beta), batch, schedule=schedule, clip=clip, accumulate=accumulate)
 
 
 @method("adagrad", "Adagrad", "a rate per weight", NETWORK,
         "Every weight has shoes that wear out: the more it has moved, the shorter its stride. It never gets new ones.",
-        (_rate(1.0), BATCH, SCHEDULE))
-def train_adagrad(problem, run, rate=1.0, batch=16, schedule="constant"):
-    return train(problem, run, adagrad(rate), batch, schedule=schedule)
+        (_rate(1.0), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_adagrad(problem, run, rate=1.0, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, adagrad(rate), batch, schedule=schedule, clip=clip, accumulate=accumulate)
 
 
 @method("rmsprop", "RMSprop", "a rate per weight", NETWORK,
         "Every weight has its own gears: quiet ones shift up, loud ones shift down, judged by the last few steps.",
-        (_rate(0.1), Param("memory", "Memory", 0.9, 0.5, 0.999), BATCH, SCHEDULE))
-def train_rmsprop(problem, run, rate=0.1, memory=0.9, batch=16, schedule="constant"):
-    return train(problem, run, rmsprop(rate, memory), batch, schedule=schedule)
+        (_rate(0.1), Param("memory", "Memory", 0.9, 0.5, 0.999), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_rmsprop(problem, run, rate=0.1, memory=0.9, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, rmsprop(rate, memory), batch, schedule=schedule, clip=clip, accumulate=accumulate)
 
 
 @method("adam", "Adam", "a rate per weight", NETWORK, "The heavy ball with its own gears for every weight.",
-        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE))
-def train_adam(problem, run, rate=0.1, beta=0.9, batch=16, schedule="constant"):
-    return train(problem, run, adam(rate, beta), batch, schedule=schedule)
+        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_adam(problem, run, rate=0.1, beta=0.9, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, adam(rate, beta), batch, schedule=schedule, clip=clip, accumulate=accumulate)
 
 
 @method("nadam", "NAdam", "a rate per weight", NETWORK, "Adam that already leans into the next step.",
-        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE))
-def train_nadam(problem, run, rate=0.1, beta=0.9, batch=16, schedule="constant"):
-    return train(problem, run, adam(rate, beta, ahead=True), batch, schedule=schedule)
+        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_nadam(problem, run, rate=0.1, beta=0.9, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, adam(rate, beta, ahead=True), batch, schedule=schedule, clip=clip, accumulate=accumulate)
 
 
 @method("adamw", "AdamW", "a rate per weight", NETWORK, "Adam on a rubber band: weights that nothing holds up slide back to zero.",
-        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), Param("decay", "Weight decay", 0.01, 0.0001, 1, log=True), BATCH, SCHEDULE))
-def train_adamw(problem, run, rate=0.1, beta=0.9, decay=0.01, batch=16, schedule="constant"):
-    return train(problem, run, adam(rate, beta), batch, rate * decay, schedule=schedule)
+        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), Param("decay", "Weight decay", 0.01, 0.0001, 1, log=True), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_adamw(problem, run, rate=0.1, beta=0.9, decay=0.01, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, adam(rate, beta), batch, rate * decay, schedule=schedule, clip=clip, accumulate=accumulate)
 
 
 @method("muon", "Muon", "whole matrices", NETWORK,
         "Each layer steps equally far in every direction its gradient points to: the quiet ones are turned up as loud as the strong.",
-        (_rate(0.1), Param("beta", "Momentum", 0.95, 0, 0.99), BATCH, SCHEDULE))
-def train_muon(problem, run, rate=0.1, beta=0.95, batch=16, schedule="constant"):
-    return train(problem, run, muon(problem, rate, beta), batch, schedule=schedule)
+        (_rate(0.1), Param("beta", "Momentum", 0.95, 0, 0.99), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_muon(problem, run, rate=0.1, beta=0.95, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, muon(problem, rate, beta), batch, schedule=schedule, clip=clip, accumulate=accumulate)
 
 
 @method("noise_muon", "Noise-gated Muon", "whole matrices", NETWORK,
         "Muon with a noise gate: directions louder than the measured noise take a full step, those buried in it only what they deserve.",
-        (_rate(0.3), Param("beta", "Momentum", 0.95, 0, 0.99), Param("gate", "Noise gate", 1.0, 0.1, 10, log=True), BATCH, SCHEDULE))
-def train_noise_muon(problem, run, rate=0.3, beta=0.95, gate=1.0, batch=16, schedule="constant"):
-    return train(problem, run, muon(problem, rate, beta, gate), batch, schedule=schedule)
+        (_rate(0.3), Param("beta", "Momentum", 0.95, 0, 0.99), Param("gate", "Noise gate", 1.0, 0.1, 10, log=True), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_noise_muon(problem, run, rate=0.3, beta=0.95, gate=1.0, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, muon(problem, rate, beta, gate), batch, schedule=schedule, clip=clip, accumulate=accumulate)
 
 
 @method("lion", "Lion", "a rate per weight", NETWORK, "Every weight steps exactly as far, only the sign of its mixed speed decides which way.",
-        (_rate(0.1), Param("decay", "Weight decay", 0.1, 0.001, 1, log=True), BATCH, SCHEDULE))
-def train_lion(problem, run, rate=0.1, decay=0.1, batch=16, schedule="constant"):
-    return train(problem, run, lion(rate), batch, rate * decay, schedule=schedule)
+        (_rate(0.1), Param("decay", "Weight decay", 0.1, 0.001, 1, log=True), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_lion(problem, run, rate=0.1, decay=0.1, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, lion(rate), batch, rate * decay, schedule=schedule, clip=clip, accumulate=accumulate)
 
 
 @method("schedule_free", "Schedule-Free AdamW", "a rate per weight", NETWORK,
@@ -476,6 +494,6 @@ def train_free(problem, run, rate=1.0, batch=16):
 
 @method("shampoo", "Shampoo", "whole matrices", NETWORK,
         "Adagrad for a whole layer: it remembers how the layer's slopes point, not just how large each one is.",
-        (_rate(0.3), BATCH, SCHEDULE))
-def train_shampoo(problem, run, rate=0.3, batch=16, schedule="constant"):
-    return train(problem, run, shampoo(problem, rate), batch, schedule=schedule)
+        (_rate(0.3), BATCH, SCHEDULE, CLIP, ACCUMULATE))
+def train_shampoo(problem, run, rate=0.3, batch=16, schedule="constant", clip=0.0, accumulate=1):
+    return train(problem, run, shampoo(problem, rate), batch, schedule=schedule, clip=clip, accumulate=accumulate)

@@ -25,6 +25,23 @@ def _sigmoid(z):
     return 1 / (1 + math.exp(-z)) if z > -700 else 0.0
 
 
+LOSSES = ("cross-entropy", "focal", "dice", "dice + cross-entropy")
+FOCUS = 2.0  # gamma of the focal loss (Lin et al. 2017)
+
+
+def _focal(z, label):
+    """Cross-entropy, scaled down by (1 - p_t)^gamma for points the network already gets right."""
+    pt = _sigmoid(z) if label else 1 - _sigmoid(z)
+    return (1 - pt) ** FOCUS * _surprise(z, label)
+
+
+def _soft_dice(zs, labels):
+    """1 - soft Dice of the probabilities against the labels, smoothed by 1 (Milletari et al. 2016)."""
+    p = [_sigmoid(z) for z in zs]
+    meet = sum(a * t for a, t in zip(p, labels))
+    return 1 - (2 * meet + 1) / (sum(p) + sum(labels) + 1)
+
+
 def _surprise(z, label):
     """Cross-entropy of the output z (before the sigmoid) for a point of this label, without overflow."""
     z = z if label else -z
@@ -39,7 +56,8 @@ class Network(Problem):
     best_method = "adam"
     draws_best = False  # a frame holds all weights already
 
-    def __init__(self, points, hidden=(8, 8), activation="tanh", scale=None, title="Your points", hint="", test=None):
+    def __init__(self, points, hidden=(8, 8), activation="tanh", scale=None, title="Your points", hint="", test=None, loss="cross-entropy",
+                 measures=False):
         self.points = [[float(x), float(y), int(bool(label))] for x, y, label in points]
         if not 4 <= len(self.points) <= 600 or len({p[2] for p in self.points}) < 2:
             raise ValueError("training needs between 4 and 600 points, and some of each kind")
@@ -48,6 +66,9 @@ class Network(Problem):
         self.hidden = [int(n) for n in hidden]
         if not 1 <= len(self.hidden) <= 6 or not all(1 <= n <= 16 for n in self.hidden):
             raise ValueError("use 1 to 6 hidden layers with 1 to 16 neurons each")
+        if loss not in LOSSES:
+            raise ValueError(f"unknown loss {loss}. Use one of {', '.join(LOSSES)}")
+        self.loss, self.measures = loss, bool(measures)  # measures: also report Dice, recall and calibration
         if activation not in ACTIVATIONS:
             raise ValueError(f"unknown activation {activation}. Use one of {', '.join(ACTIVATIONS)}")
         reach = max(1.0, *(abs(v) for p in self.points for v in p[:2]))
@@ -80,22 +101,61 @@ class Network(Problem):
             seen.append(h)
         return seen, sum(map(mul, layers[-1][0], h))
 
-    def cost(self, x):
-        layers = self._layers(x)
+    def _loss_of(self, layers, inputs, labels):
         try:
-            total = sum(_surprise(self._forward(layers, p)[1], t) for p, t in zip(self.inputs, self.labels))
+            zs = [self._forward(layers, p)[1] for p in inputs]
+            if self.loss == "dice":
+                return _soft_dice(zs, labels)
+            if self.loss == "dice + cross-entropy":  # as nnU-Net trains
+                return _soft_dice(zs, labels) + sum(map(_surprise, zs, labels)) / len(labels)
+            each = _focal if self.loss == "focal" else _surprise
+            total = sum(each(z, t) for z, t in zip(zs, labels)) / len(labels)
         except (OverflowError, ValueError):
             return 1e12
-        return total / len(self.labels) if math.isfinite(total) else 1e12
+        return total if math.isfinite(total) else 1e12
+
+    def cost(self, x):
+        return self._loss_of(self._layers(x), self.inputs, self.labels)
+
+    def outputs(self, x, held=False):
+        """The network's numbers before the sigmoid, for the training points or the held-out ones."""
+        layers = self._layers(x)
+        return [self._forward(layers, p)[1] for p in (self.test_inputs if held else self.inputs)]
+
+    def report(self, x):
+        """Dice and recall of the decision (output above one half), and how well the stated probabilities hold, on the
+        held-out points if there are any: ten bins of [confidence, share right, count], the expected calibration error, the
+        temperature that would fix it best and the error after it (Guo et al. 2017)."""
+        held = bool(self.test)
+        labels = [p[2] for p in self.test] if held else self.labels
+        zs = self.outputs(x, held)
+        said = [z > 0 for z in zs]
+        hits = sum(a and t for a, t in zip(said, labels))
+        dice = 2 * hits / max(1, sum(said) + sum(labels))
+        recall = hits / max(1, sum(labels))
+
+        def bins(temp):
+            rows = [[0.0, 0.0, 0] for _ in range(10)]
+            for z, t in zip(zs, labels):
+                p = _sigmoid(z / temp)
+                conf, right = max(p, 1 - p), (p > 0.5) == bool(t)
+                k = min(9, int((conf - 0.5) * 20))
+                rows[k][0] += conf
+                rows[k][1] += right
+                rows[k][2] += 1
+            return [[r[0] / r[2], r[1] / r[2], r[2]] if r[2] else [0.5 + 0.05 * (k + 0.5), 0.0, 0] for k, r in enumerate(rows)]
+
+        def error(rows):
+            return sum(abs(c - a) * n for c, a, n in rows) / len(zs)
+
+        now = bins(1.0)
+        best = min((math.exp(-1.5 + 3 * k / 30) for k in range(31)), key=lambda temp: error(bins(temp)))
+        return {"dice": round(dice, 3), "recall": round(recall, 3), "bins": [[round(c, 3), round(a, 3), n] for c, a, n in now],
+                "ece": round(error(now), 4), "temp": round(best, 3), "eceT": round(error(bins(best)), 4)}
 
     def test_cost(self, x):
-        """The average loss on the held-out points."""
-        layers = self._layers(x)
-        try:
-            total = sum(_surprise(self._forward(layers, p)[1], t) for p, (_, _, t) in zip(self.test_inputs, self.test))
-        except (OverflowError, ValueError):
-            return 1e12
-        return total / len(self.test) if math.isfinite(total) else 1e12
+        """The loss on the held-out points."""
+        return self._loss_of(self._layers(x), self.test_inputs, [p[2] for p in self.test])
 
     def gradient(self, x, batch):
         """Backpropagation, averaged over the points in `batch`. Returns the slope and the loss on those points."""
@@ -103,12 +163,30 @@ class Network(Problem):
         layers = self._layers(x)
         columns = [list(zip(*table)) for table in layers]
         sums = [[[0.0] * len(row) for row in table] for table in layers]
-        total = 0.0
-        for k in batch:
-            seen, z = self._forward(layers, self.inputs[k])
-            label = self.labels[k]
-            total += _surprise(z, label)
-            blame = [_sigmoid(z) - label]  # how the loss changes with the input of each neuron of this layer
+        n = len(batch)
+        passes = [self._forward(layers, self.inputs[k]) for k in batch]
+        labels = [self.labels[k] for k in batch]
+        zs = [z for _, z in passes]
+        if self.loss.startswith("dice"):  # one loss for the whole batch: each output's share of it
+            p = [_sigmoid(z) for z in zs]
+            meet, size = sum(a * t for a, t in zip(p, labels)), sum(p) + sum(labels) + 1
+            total = _soft_dice(zs, labels) * n
+            first = [-(2 * t * size - (2 * meet + 1)) / (size * size) * a * (1 - a) * n for a, t in zip(p, labels)]
+            if self.loss != "dice":  # plus cross-entropy, point by point
+                total += sum(map(_surprise, zs, labels))
+                first = [f + a - t for f, a, t in zip(first, p, labels)]
+        elif self.loss == "focal":
+            total, first = 0.0, []
+            for z, t in zip(zs, labels):
+                pt = _sigmoid(z) if t else 1 - _sigmoid(z)
+                total += _focal(z, t)
+                log = math.log(max(pt, 1e-300))
+                first.append((1 if t else -1) * (1 - pt) ** FOCUS * (FOCUS * pt * log - (1 - pt)))
+        else:
+            total = sum(_surprise(z, t) for z, t in zip(zs, labels))
+            first = [_sigmoid(z) - t for z, t in zip(zs, labels)]
+        for (seen, z), b0 in zip(passes, first):
+            blame = [b0]  # how the loss changes with the input of each neuron of this layer
             for i in range(len(layers) - 1, -1, -1):
                 h, table = seen[i], sums[i]
                 for j, b in enumerate(blame):
@@ -116,7 +194,6 @@ class Network(Problem):
                         table[j] = [s + b * v for s, v in zip(table[j], h)]
                 if i:
                     blame = [slope_of(v) * sum(map(mul, column, blame)) for column, v in zip(columns[i], h[:-1])]
-        n = len(batch)
         return [v / n for table in sums for row in table for v in row], total / n
 
     def right(self, x) -> float:
@@ -171,10 +248,12 @@ class Network(Problem):
 
     def spec(self):
         return {"kind": self.kind, "title": self.title, "hint": self.hint, "points": self.points, "hidden": self.hidden,
-                "activation": self.activation, "scale": self.scale, **({"test": self.test} if self.test else {})}
+                "activation": self.activation, "scale": self.scale, **({"test": self.test} if self.test else {}),
+                **({"loss": self.loss} if self.loss != "cross-entropy" else {}), **({"measures": True} if self.measures else {})}
 
     def describe(self):
-        return {**super().describe(), "title": self.title, "hint": self.hint, "points": self.points, "sizes": self.sizes,
+        return {**super().describe(), "title": self.title, "hint": self.hint, "points": self.points, "sizes": self.sizes, "loss": self.loss,
+                "measures": self.measures, "test": self.test,
                 "activation": self.activation, "scale": self.scale, "bounds": self.bounds, "weights": self.dim, "spec": self.spec()}
 
 
@@ -213,3 +292,48 @@ def island(n=140, seed=3, noise=0.06, test=True, **more) -> Network:
         points.append((r * math.cos(a) + rng.gauss(0, noise), r * math.sin(a) + rng.gauss(0, noise), label))
     held = island(n=max(n, 200), seed=seed + 100, noise=noise, test=False, **more).points if test else None
     return Network(_place(points), **{"title": "Island", "hint": "One group inside the other: a hill in the middle.", **more, "test": held})
+
+
+# ---- points like medical data: what goes wrong with real labels and real scanners ----
+
+
+def lesion(n=320, seed=11, share=0.04, test=True, **more) -> Network:
+    """A small round lesion in a field of healthy tissue: about one point in 25 is positive, as with lesion voxels."""
+    rng, points, k = random.Random(seed), [], round(n * share)
+    centre, radius = (0.35, -0.2), 0.23
+    while len(points) < n:
+        x, y = rng.uniform(-1, 1), rng.uniform(-1, 1)
+        inside = math.hypot(x - centre[0], y - centre[1]) < radius
+        if inside and sum(p[2] for p in points) < k or not inside and len(points) - sum(p[2] for p in points) < n - k:
+            points.append((x, y, int(inside)))
+    held = lesion(n=max(n, 400), seed=seed + 100, share=share, test=False, **more).points if test else None
+    return Network(_place(points), **{"title": "Small lesion", "hint": "Only one point in 25 is positive. A network that says “healthy” everywhere is 96% right and useless: watch Dice and recall, not the loss.",
+                                      "measures": True, **more, "test": held})
+
+
+def noisy_labels(n=160, seed=12, flip=0.15, **more) -> Network:
+    """Two moons whose training labels are wrong for 15% of the points, as when annotators disagree. The held-out labels are clean."""
+    net = moons(n=n, seed=seed, noise=0.08, **more)
+    rng = random.Random(seed + 7)
+    wrong = set(rng.sample(range(n), round(flip * n)))
+    points = [[x, y, 1 - t if i in wrong else t] for i, (x, y, t) in enumerate(net.points)]
+    return Network(points, **{**{k: v for k, v in net.spec().items() if k not in ("kind", "points")}, "title": "Noisy labels",
+                              "hint": "15% of the training labels are flipped, as when two annotators disagree. Held-out labels are clean: a network that learns the flips by heart pays for it there.",
+                              "measures": True, **more})
+
+
+def other_scanner(n=140, seed=2, gain=1.35, offset=(0.18, -0.1), **more) -> Network:
+    """Train on one scanner, test on another: the held-out points are the same shapes, stretched and shifted."""
+    net = moons(n=n, seed=seed, **more)
+    held = [[round(gain * x + offset[0], 3), round(gain * y + offset[1], 3), t] for x, y, t in net.test]
+    return Network(net.points, **{**{k: v for k, v in net.spec().items() if k not in ("kind", "points", "test")}, "title": "Another scanner",
+                                  "hint": "The held-out points come from a different scanner: the same two shapes, 35% larger and shifted. The training loss says nothing about that.",
+                                  "measures": True, **more, "test": held})
+
+
+def breast_cancer(train=400, **more) -> Network:
+    """Real data: 569 breast masses, two principal components of 30 measurements. 400 to train, 169 held out."""
+    from zto.lab.wdbc import POINTS
+
+    return Network(POINTS[:train], **{"title": "Breast cancer (real data)", "hint": "Real cases (Wolberg et al., UCI, CC BY 4.0): 30 measurements of cell nuclei squeezed into two numbers. Malignant is light. 169 cases are held out.",
+                                      "hidden": (8,), "measures": True, **more, "test": POINTS[train:]})

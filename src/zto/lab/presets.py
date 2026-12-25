@@ -7,7 +7,7 @@ import random
 from zto.lab.flight import city, slalom, window
 from zto.lab.landscape import LANDSCAPES, Landscape
 from zto.lab.maze import Maze, carve, swamp, trap
-from zto.lab.network import island, moons, spiral
+from zto.lab.network import breast_cancer, island, lesion, moons, noisy_labels, other_scanner, spiral
 from zto.lab.routes import Harvest, Tour
 
 ITALY = {
@@ -89,6 +89,11 @@ PRESETS = {
         "few": ("Few noisy points", lambda: moons(
             n=30, seed=7, noise=0.2, hidden=(16, 16), title="Few noisy points",
             hint="Thirty points and 337 weights: the network can learn every point by heart. The held-out points show whether it learned the shape.")),
+        "lesion": ("Small lesion", lesion),
+        "lesion_dice": ("Small lesion, Dice + cross-entropy", lambda: lesion(loss="dice + cross-entropy", title="Small lesion, Dice + cross-entropy")),
+        "flipped": ("Noisy labels", noisy_labels),
+        "scanner": ("Another scanner", other_scanner),
+        "cancer": ("Breast cancer (real data)", breast_cancer),
         "deep": ("Deep and fading", lambda: moons(
             hidden=(6, 6, 6, 6), activation="sigmoid", title="Deep and fading",
             hint="Four sigmoid layers. On the way back each one multiplies the slope by a quarter at most, so the first layer hears a whisper.")),

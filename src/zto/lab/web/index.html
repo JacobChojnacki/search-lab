@@ -11,7 +11,7 @@
 </head>
 <body>
 <header>
-  <h1>Search lab</h1>
+  <h1><a href="#home" class="brand">Search lab</a></h1>
   <nav id="tabs" aria-label="Sections">
     <a href="#game" id="gametab">Play</a><a href="#optimizers" id="treetab">Optimizers</a><a href="#lab" id="labtab">Lab</a>
   </nav>
@@ -19,6 +19,15 @@
 </header>
 
 <main>
+  <section class="home" id="home" aria-label="Start" hidden>
+    <h2>How do machines search?</h2>
+    <p class="lead">Gradient descent, Adam, Muon, ants, annealing: watch them work, see their maths beside their code, and write your own.</p>
+    <div class="doors">
+      <a class="door" href="#game"><b>Play</b><span>Search a map in the fog against gradient descent. Five levels, no formulas.</span></a>
+      <a class="door" href="#optimizers"><b>Understand optimizers</b><span>From gradient descent to Muon: what each one fixed, its equations next to its code, exercises.</span></a>
+      <a class="door" href="#lab"><b>Experiment</b><span>Six worlds, from a 3D landscape to real breast cancer data. Race any four methods, share the result as a link.</span></a>
+    </div>
+  </section>
   <section class="tree" id="tree" aria-label="Family tree of optimizers" hidden>
     <div class="treehead"><h2>Where optimizers come from</h2><div id="treeintro"></div>
       <div class="seg treeview" role="group" aria-label="View"><button id="viewtree" aria-pressed="true">Family tree</button><button id="viewtable" aria-pressed="false">Side by side</button></div><button id="lecture" class="lecturebtn" aria-pressed="false">Lecture mode</button></div>
@@ -82,6 +91,7 @@
       <div><label for="seed">Seed</label><input id="seed" type="number" min="0" max="999999" value="0"></div>
     </div>
     <button id="run" class="go">Run with a new seed</button>
+    <button id="share">Copy a link to this experiment</button>
   </aside>
 
   <aside id="coder" aria-label="Your method" hidden>

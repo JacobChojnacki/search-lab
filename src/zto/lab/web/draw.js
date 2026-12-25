@@ -110,8 +110,17 @@ function netBorder(F, n) { // where the answer is one half: a list of short piec
   return out;
 }
 const netTone = v => C.dark ? 40 + 90 * v : 118 + 100 * v;
+function disagreement(g, w, h, fields, colour) { // share of the runs that differ from the majority, 0 to one half
+  const n = 56, c = document.createElement("canvas"); c.width = c.height = n; const q = c.getContext("2d"), im = q.createImageData(n, n), rgb = colour.match(/\d+/g)?.slice(0, 3).map(Number) || [234, 111, 18];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const yes = fields.reduce((a, F) => a + (F[j * n + i] > .5), 0) / fields.length, d = 1 - Math.abs(2 * yes - 1), o = ((n - 1 - j) * n + i) * 4;
+    im.data[o] = rgb[0]; im.data[o + 1] = rgb[1]; im.data[o + 2] = rgb[2]; im.data[o + 3] = Math.round(200 * d);
+  }
+  q.putImageData(im, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(c, 0, 0, w, h);
+}
 function netPoints(g, w, h, P) {
   const [lo, hi] = P.bounds, r = Math.max(2.6, Math.min(4.6, w / 95));
+  for (const [x, y, t] of P.test || []) { const X = (x - lo) / (hi - lo) * w, Y = (hi - y) / (hi - lo) * h; if (X < 0 || Y < 0 || X > w || Y > h) continue; g.beginPath(); g.arc(X, Y, r * .55, 0, 7); g.strokeStyle = t ? "#fff" : "#111110"; g.lineWidth = 1.2; g.globalAlpha = .55; g.stroke(); g.globalAlpha = 1; }
   for (const [x, y, t] of P.points) dot(g, (x - lo) / (hi - lo) * w, (hi - y) / (hi - lo) * h, r, t ? "#fff" : "#111110", t ? "#111110" : "#fff");
 }
 function drawNetwork(g, w, h, P, R, k, colour) {
@@ -119,6 +128,7 @@ function drawNetwork(g, w, h, P, R, k, colour) {
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = ((n - 1 - j) * n + i) * 4; im.data.fill(netTone(F[j * n + i]), o, o + 3); im.data[o + 3] = 255; }
   q.putImageData(im, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(c, 0, 0, w, h);
   for (const [a, b] of netBorder(F, n)) line(g, [a, b].map(p => [p[0] * w, (1 - p[1]) * h]), colour, 3);
+  if (R._ens && k === R.frames.length - 1 || R._ens && !R.frames[k + 1]) disagreement(g, w, h, R._ens, colour);
   netPoints(g, w, h, P);
 }
 
