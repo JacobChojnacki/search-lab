@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="booting">
 <header>
   <h1><a href="#home" class="brand">Search lab</a></h1>
   <nav id="tabs" aria-label="Sections">
@@ -23,10 +23,14 @@
     <h2>How do machines search?</h2>
     <p class="lead">Gradient descent, Adam, Muon, ants, annealing: watch them work, see their maths beside their code, and write your own.</p>
     <div class="doors">
-      <a class="door" href="#game"><b>Play</b><span>Search a map in the fog against gradient descent. Five levels, no formulas.</span></a>
-      <a class="door" href="#optimizers"><b>Understand optimizers</b><span>From gradient descent to Muon: what each one fixed, its equations next to its code, exercises.</span></a>
-      <a class="door" href="#lab"><b>Experiment</b><span>Six worlds, from a 3D landscape to real breast cancer data. Race any four methods, share the result as a link.</span></a>
+      <a class="door" href="#game"><svg viewBox="0 0 160 80" aria-hidden="true"><rect width="160" height="80" rx="6" class="pl"/><path d="M0 52 C30 40 50 64 80 50 S130 30 160 44 V80 H0Z" class="fg"/><circle cx="58" cy="34" r="12" class="fog"/><circle cx="96" cy="26" r="16" class="fog"/><circle cx="126" cy="40" r="11" class="fog"/><circle cx="44" cy="48" r="5" style="fill:var(--m0)"/><circle cx="104" cy="44" r="5" style="fill:var(--m1)"/></svg>
+        <b>Play</b><span>Search a map in the fog against gradient descent. Five levels, no formulas.</span><em>Start here if you are new</em></a>
+      <a class="door" href="#optimizers"><svg viewBox="0 0 160 80" aria-hidden="true"><rect width="160" height="80" rx="6" class="pl"/><path d="M30 18 V62 M30 30 C60 30 60 40 80 40 M80 40 V62 M80 50 C110 50 110 58 130 58" class="ln"/><rect x="18" y="12" width="24" height="10" rx="3" class="nd"/><rect x="18" y="56" width="24" height="10" rx="3" class="nd"/><rect x="68" y="35" width="24" height="10" rx="3" class="nd"/><rect x="68" y="58" width="24" height="10" rx="3" class="nd on"/><rect x="118" y="53" width="24" height="10" rx="3" class="nd"/></svg>
+        <b>Understand optimizers</b><span>From gradient descent to Muon: what each one fixed, its equations next to its code, exercises.</span><em>Best for a lecture or self-study</em></a>
+      <a class="door" href="#lab"><svg viewBox="0 0 160 80" aria-hidden="true"><rect width="160" height="80" rx="6" class="pl"/><g class="ln2"><path d="M10 20 C30 22 40 30 70 32" style="stroke:var(--m0)"/><path d="M90 20 C105 30 120 26 150 34" style="stroke:var(--m1)"/><path d="M10 60 C35 50 45 64 70 70" style="stroke:var(--m2)"/><path d="M90 58 C110 70 130 52 150 62" style="stroke:var(--m3)"/></g><path d="M80 8 V72 M6 40 H154" class="ln"/></svg>
+        <b>Experiment</b><span>Six worlds, from a 3D landscape to real breast-cancer data. Race any four methods, share the result as a link.</span><em>For your own questions</em></a>
     </div>
+    <p class="small homenote">Everything runs in your browser: the Python solvers load in the background the first time (about 11 MB).</p>
   </section>
   <section class="tree" id="tree" aria-label="Family tree of optimizers" hidden>
     <div class="treehead"><h2>Where optimizers come from</h2><div id="treeintro"></div>
@@ -64,8 +68,9 @@
       <div><span>Smooth: a ball can roll</span><p class="seg"><a href="#surface">Surface</a><a href="#network">Network</a><a href="#flight">Flight</a></p></div>
       <div><span>In steps: pick the next move</span><p class="seg"><a href="#maze">Maze</a><a href="#tour">Round trip</a><a href="#harvest">Harvest</a></p></div>
     </nav>
-    <div class="about"><h2 id="title"></h2><p id="hint"></p></div>
-    <div class="labs seg" id="labs" aria-label="Experiments"></div>
+    <div class="labs" id="labs" aria-label="Experiments"></div>
+    <p class="bootmsg" aria-hidden="true">Loading the lab…</p>
+    <div class="about"><div class="aboutline"><h2 id="title"></h2><span id="labname" class="labtag"></span></div><p id="hint"></p></div>
     <div class="panels" id="panels"></div>
     <p class="key" id="key"></p>
     <div class="transport">
@@ -80,6 +85,7 @@
   </section>
 
   <aside id="editor" aria-label="Your problem">
+    <button class="fold" id="fold" aria-expanded="false" aria-controls="editor">Change the problem, effort and seed</button>
     <div class="seg which"><button aria-pressed="true">Your problem</button><button data-code aria-pressed="false">Your method</button></div>
     <label for="preset">Start from</label><select id="preset"></select>
     <div id="tools"></div>
@@ -109,12 +115,6 @@
   </aside>
   </div>
 
-  <section class="guide" id="guide" aria-label="How the methods work">
-    <h2>How they work</h2>
-    <p class="small">The four methods above, as equations and as the Python that does it.</p>
-    <div class="gtabs" id="gtabs" role="tablist"></div>
-    <article id="gcard"></article>
-  </section>
 
   <section class="charts" aria-label="Progress">
     <figure><figcaption><b id="c1t"></b><span id="c1s"></span></figcaption><svg id="chart1" role="img"></svg></figure>
@@ -124,6 +124,13 @@
   <section class="score">
     <h2>Result of this run</h2>
     <table class="stack"><thead><tr><th>Method</th><th>Result</th><th>Effort used</th><th>Good answer after</th><th>Why it stopped</th></tr></thead><tbody id="score"></tbody></table>
+  </section>
+
+  <section class="guide" id="guide" aria-label="How the methods work">
+    <h2>How they work</h2>
+    <p class="small">The four methods above, as equations and as the Python that does it.</p>
+    <div class="gtabs" id="gtabs" role="tablist"></div>
+    <article id="gcard"></article>
   </section>
 
   <section class="averages" id="averages" hidden>

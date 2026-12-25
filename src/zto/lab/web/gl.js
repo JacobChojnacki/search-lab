@@ -186,7 +186,8 @@ const GL = (() => {
     shoot(g, w, h, S); S.scene.remove(c.group);
   }
   function shoot(g, w, h, S) {
-    const dpr = Math.min(2, devicePixelRatio || 1), W2 = Math.round(w * dpr), H2 = Math.round(h * dpr); if (R.domElement.width !== W2 || R.domElement.height !== H2) R.setSize(W2, H2, false);
+    const dpr = Math.min(2, devicePixelRatio || 1), W2 = Math.round(w * dpr), H2 = Math.round(h * dpr); if (!W2 || !H2) return; // a hidden panel
+    if (R.domElement.width !== W2 || R.domElement.height !== H2) R.setSize(W2, H2, false);
     aim(w, h, S); R.setClearColor(0, 0); R.render(S.scene, camera);
     g.fillStyle = C.plane; g.fillRect(0, 0, w, h); g.drawImage(R.domElement, 0, 0, w, h);
   }

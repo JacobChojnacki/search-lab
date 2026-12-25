@@ -1,8 +1,8 @@
 "use strict";
 /* The family tree of optimizers: who came from whom, what each one changed, and what our own runs say about it. */
 const Tree = (() => {
-  const T = { on: false, open: k => open(k), close, passed: k => remember("ex", k, true), parts: (n, picture) => parts(n, picture), layout, tick: now => tick(now), ruleBox: (rows, label) => ruleBox(rows, label), node: k => by(k), goto: k => { picked = k; location.hash = "#optimizers"; } };
-  let picked = "gd", built = false;
+  const T = { on: false, open: (k, part) => open(k, part), close, passed: k => remember("ex", k, true), parts: (n, picture) => parts(n, picture), layout, tick: now => tick(now), ruleBox: (rows, label) => ruleBox(rows, label), node: k => by(k), goto: k => { picked = k; location.hash = "#optimizers"; } };
+  let picked = "gd", built = false, tab = "overview"; // the card's tab stays when you pick another optimizer, to compare like with like
   const nodes = () => catalog.lineage.nodes, by = k => nodes().find(n => n.key === k);
   const kids = n => nodes().filter(c => c.parents.includes(n.key));
   const named = k => ({ low: "the spiral at a rate ten times too low", high: "the spiral at a rate ten times too high" })[k] || `“${catalog.presets.network[k] || k}”`;
@@ -91,6 +91,7 @@ const Tree = (() => {
   }
   function tick(now) {
     const dt = Math.min(.1, (now - last) / 1000); last = now; if (!show || document.hidden || !$("hill")) return;
+    if (!$("hill").offsetParent) { drawn = ""; return; } // its tab is not open
     if (!held && !asking) { const was = clock; clock = calm ? SPAN : (clock + dt) % (SPAN + REST); if (was < SPAN && clock >= SPAN || calm && guess && !guess.told) reveal(); }
     if (!turned && !calm) V.sway = .35 * Math.sin(now / 4200);
     const e = reached(Math.min(1, clock / SPAN)), ks = show.runs.map(R => at(R, e)), key = ks.join() + C.dark;
@@ -167,25 +168,26 @@ const Tree = (() => {
     catalog.lineage.families.forEach(f => box.append(el("p", { className: "tlane", textContent: LANES[f] || f })));
     for (const n of nodes()) {
       const b = el("button", { className: "tnode", onclick: () => pick(n.key, true) }, el("b", { textContent: n.title }), el("span", { textContent: `${n.year} · ${n.short}` }));
-      b.dataset.key = n.key; box.append(b);
+      b.dataset.key = n.key; b.firstChild.dataset.year = n.year; box.append(b);
     }
     const L = catalog.lineage, intro = $("treeintro");
+    const q = (n, title, text) => el("li", {}, el("span", { className: "qn", textContent: n }), el("b", { textContent: title }), el("span", {}, ...text));
     intro.replaceChildren(
-      el("p", { className: "lead", textContent: "Every optimizer answers three questions. Each one below changed one answer, to fix a problem of an older one." }),
+      el("p", { className: "lead", textContent: "Every optimizer answers three questions, then takes the same step. Each one below changed one answer, to fix a problem of an older one." }),
       el("ol", { className: "three" },
-        el("li", {}, el("b", { textContent: "Which slope? " }), "All examples, or a small random batch."),
-        el("li", {}, el("b", { textContent: "Which way? " }), "The slope now, a remembered speed, or a look ahead: the direction ", math(L.glossary.find(x => x[1] === "direction")[0]), "."),
-        el("li", {}, el("b", { textContent: "How far, for each weight? " }), "The same for all, scaled by the weight's own history, or equal for every direction of a layer: the scale ", math(L.glossary.find(x => x[1] === "scale")[0]), ".")),
-      el("div", { className: "templ" }, el("span", { className: "small", textContent: "Then they all take the same step:" }), math(L.template)),
-      el("details", { className: "words" }, el("summary", { textContent: "The words used here" }),
-        el("dl", {}, ...L.glossary.flatMap(([sym, word, meaning]) => [el("dt", {}, math(sym), ` ${word}`), el("dd", { textContent: meaning })]))),
-      el("p", { className: "scale", textContent: "A word on scale: these networks have 33 to 337 weights. Optimizers such as AdamW and Muon were made for models with millions or billions, where the differences can be larger or smaller than here." }),
-      el("p", { className: "small", textContent: "Click an optimizer to watch it train next to the one it improved on. ✓: exercise done." }), el("p", { className: "small", id: "tally" }));
+        q("1", "Which slope?", ["All examples, or a small random batch."]),
+        q("2", "Which way?", ["The slope now, a remembered speed, or a look ahead: the direction ", math(L.glossary.find(x => x[1] === "direction")[0]), "."]),
+        q("3", "How far, for each weight?", ["The same for all, scaled by its own history, or equal for every direction of a layer: the scale ", math(L.glossary.find(x => x[1] === "scale")[0]), "."])),
+      el("div", { className: "introrow" }, el("div", { className: "templ" }, el("span", { className: "small", textContent: "The step they all take:" }), math(L.template)),
+      el("details", { className: "words" }, el("summary", { textContent: "The words used here, and a word on scale" }),
+        el("dl", {}, ...L.glossary.flatMap(([sym, word, meaning]) => [el("dt", {}, math(sym), ` ${word}`), el("dd", { textContent: meaning })])),
+        el("p", { className: "scale", textContent: "These networks have 33 to 337 weights. Optimizers such as AdamW and Muon were made for models with millions or billions, where the differences can be larger or smaller than here." }))),
+      el("p", { className: "small", id: "tally" }));
     tally();
     $("viewtree").onclick = () => view(false); $("viewtable").onclick = () => view(true);
     $("lecture").onclick = () => lecture(!document.body.classList.contains("lecture"));
     addEventListener("keydown", ev => { // in lecture mode the arrows walk the tree in the order it grew
-      if (!T.on || !document.body.classList.contains("lecture") || ev.target.closest?.("input,textarea,select")) return;
+      if (!T.on || !document.body.classList.contains("lecture") || ev.target.closest?.("input,textarea,select,[role=tablist]")) return;
       const order = nodes().slice().sort((a, b) => a.year - b.year), k = order.findIndex(n => n.key === picked);
       if (ev.key === "ArrowRight" && k < order.length - 1) pick(order[k + 1].key); else if (ev.key === "ArrowLeft" && k > 0) pick(order[k - 1].key); else if (ev.key === "Escape") lecture(false); else return;
       ev.preventDefault();
@@ -198,8 +200,8 @@ const Tree = (() => {
     box.classList.toggle("list", !wide);
     const svg = box.querySelector("svg"); svg.replaceChildren();
     const buttons = [...box.querySelectorAll(".tnode")], at = {};
-    if (!wide) { box.style.height = ""; order.forEach(n => box.append(buttons.find(b => b.dataset.key === n.key))); return mark(); }
-    const lane = box.clientWidth / fam.length, top = 34, row = 70, w = lane - 18;
+    if (!wide) { box.style.height = ""; order.forEach(n => box.append(buttons.find(b => b.dataset.key === n.key))); mark(); return strip(); }
+    const lane = box.clientWidth / fam.length, top = 34, row = 60, w = lane - 18;
     box.querySelectorAll(".tlane").forEach((p, i) => { p.style.left = `${i * lane}px`; p.style.width = `${w}px`; });
     order.forEach((n, i) => {
       const b = buttons.find(x => x.dataset.key === n.key), x = fam.indexOf(n.family) * lane, y = top + i * row;
@@ -218,6 +220,10 @@ const Tree = (() => {
   function tally() {
     const p = progress(), ex = nodes().filter(n => n.exercise).length, done = Object.keys(p.ex).length, right = Object.values(p.guess).filter(Boolean).length, asked = Object.keys(p.guess).length;
     const box = $("tally"); if (box) box.textContent = done || asked ? `Your progress: ${done} of ${ex} exercises done, ${right} of ${asked} guesses right.` : "";
+  }
+  function strip() { // the picked chip, scrolled to the middle of the strip
+    const box = $("treemap"), b = box.querySelector(`.tnode[data-key="${picked}"]`); if (!b || !box.classList.contains("list")) return;
+    box.scrollTo({ left: b.offsetLeft - box.clientWidth / 2 + b.offsetWidth / 2, behavior: calm ? "auto" : "smooth" });
   }
   function mark() {
     const p = progress();
@@ -415,7 +421,7 @@ const Tree = (() => {
   }
 
   function pick(key, tapped) {
-    picked = key; const n = by(key), ev = evidence(n), box = $("node"), v = by(n.versus); mark(); save();
+    picked = key; const n = by(key), ev = evidence(n), box = $("node"), v = by(n.versus); mark(); strip(); save();
     if (!$("treetable").hidden) view(false);
     const link = k => el("button", { className: "chip", textContent: by(k).title, onclick: () => pick(k, true) });
     const from = n.parents.map(k => by(k).title).join(" and "), cd = n.code && changes(n), full = n.code || by("muon").code;
@@ -426,47 +432,56 @@ const Tree = (() => {
     const others = nodes().filter(o => o.key !== n.key).sort((p, q) => p.year - q.year);
     const pickOther = el("select", { ariaLabel: "Compare with another optimizer" }, el("option", { value: "", textContent: "Compare with…" }), ...others.map(o => el("option", { value: o.key, textContent: o.title })));
     pickOther.onchange = () => { if (pickOther.value) watch({ ...ev, pair: [by(pickOther.value), n] }); };
+    const watchPart = section(`Watch them train on “${catalog.presets.network[n.stage]}”`,
+        el("div", { id: "reel" },
+          el("div", { className: "legend" }, who(v.title, 0), who(n.title, 1)),
+          hillcv,
+          el("canvas", { id: "reelcurve", ariaLabel: "Loss of both against examples seen" }),
+          el("p", { className: "small" }, el("span", { id: "reelclock" }), H ? `. Height = loss, on a flat slice through all ${H.weights} weights that holds ${Math.round(100 * H.share)}% of their movement. Curves: this run; shaded: the middle half of 20 runs${HELD.has(n.stage) ? "; dashed: loss on held-out points" : ""}. ${GL.ready() ? "Drag to turn, click" : "Click"} to pause.` : ""),
+          el("button", { className: "link", textContent: "Save the curve as PNG", onclick: () => Object.assign(document.createElement("a"), { href: $("reelcurve").toDataURL("image/png"), download: `${key}-loss.png` }).click() })),
+        ...bars(ev),
+        el("div", { className: "acts" }, el("button", { textContent: "Open both in the lab", onclick: () => watch(ev) }), pickOther));
+    const wholeCode = el("details", { className: "more" }, el("summary", { textContent: cd ? `The whole code, and every line that differs from ${cd.o.title}` : "The whole code" }),
+        ...(cd ? [el("p", { className: "small legend2" }, el("span", { className: "del key" }, `− ${out} line${out === 1 ? "" : "s"} of ${cd.o.title}`), el("span", { className: "add key" }, `+ ${inn} new line${inn === 1 ? "" : "s"}`))] : []),
+        ...(n.code ? [codeBlock(cd ? cd.d : n.code.replace(/\n+$/, "").split("\n").map(t => [" ", t]))]
+          : [el("p", { className: "small", textContent: "Not in the editor: it needs matrix roots or singular values. Start from Muon instead." })]),
+        el("div", { className: "acts" }, el("button", { textContent: n.code ? "Start your own from this" : "Start your own from Muon", onclick: () => startFrom(full, `Started from ${n.code ? n.title : "Muon"}. Change a line, press Run, then test it on all five problems.`) })));
+    const TABS = [ // what you do with the card: watch it, read its rule, practise, tune it, use it
+      ["overview", "Overview", [watchPart, section(n.problem ? "What it fixes" : "What it does", ...parts(n))]],
+      ["rule", "The rule", [section("Equations next to the code",
+        el("p", { className: "small template" }, "Every optimizer steps ", math(catalog.lineage.template), n.parents.length ? ". Marked in both columns:" : ". This one sets the direction and the scale."),
+        ...(n.parents.length ? [el("p", { className: "small template" }, swatch("old", "before"), " → ", swatch("new", `what ${n.title} does instead`))] : []),
+        rule(n),
+        el("p", { className: "small", textContent: "Point at a symbol to see it in both columns." }),
+        ...(n.key === "muon" || n.key === "shampoo" ? spectrumChart() : [])), wholeCode]],
+      ["practice", "Practice", [...byHand(n), ...exercise(n)]],
+      ["tune", "Learning rate", [...(bench?.sweep ? [section("How touchy is the learning rate?", ...sweep(n))] : []), ...rangeTest(n), ...sharpChart(n)]],
+      ["code", "In PyTorch", pytorch(n)],
+    ].filter(t => t[2].length);
+    if (!TABS.some(t => t[0] === tab)) tab = "overview";
+    const bar = el("div", { className: "ctabs", role: "tablist", ariaLabel: `About ${n.title}` });
+    const panes = TABS.map(([id, , kids]) => el("div", { className: "cpane", id: `pane-${id}`, role: "tabpanel", ariaLabelledby: `tab-${id}`, hidden: id !== tab }, ...kids));
+    const go = (id, focus) => {
+      tab = id; drawn = "";
+      bar.querySelectorAll("[role=tab]").forEach(b => { const on = b.dataset.id === id; b.ariaSelected = String(on); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
+      panes.forEach(p => p.hidden = p.id !== `pane-${id}`);
+      if (T.on) history.replaceState(null, "", `#optimizers/${key}${id === "overview" ? "" : "/" + id}`);
+    };
+    TABS.forEach(([id, label]) => { const b = el("button", { role: "tab", id: `tab-${id}`, textContent: label, ariaSelected: String(id === tab), tabIndex: id === tab ? 0 : -1 }); b.dataset.id = id; b.setAttribute("aria-controls", `pane-${id}`); b.onclick = () => go(id); bar.append(b); });
+    bar.onkeydown = e => { // arrow keys move between the tabs
+      const ids = TABS.map(t => t[0]), k = ids.indexOf(tab), to = { ArrowRight: k + 1, ArrowLeft: k - 1, Home: 0, End: ids.length - 1 }[e.key];
+      if (to == null) return; e.preventDefault(); go(ids[(to + ids.length) % ids.length], true);
+    };
     box.replaceChildren(
       el("header", {},
         el("h3", { textContent: n.title }),
         el("p", { className: "meta", textContent: `${n.year} · ${n.who}` }),
         el("p", { className: "short", textContent: n.short }),
         ...(n.parents.length || kids(n).length ? [el("p", { className: "links" }, ...(n.parents.length ? ["Comes from ", ...n.parents.map(link)] : []), ...(kids(n).length ? [n.parents.length ? " · Led to " : "Led to ", ...kids(n).map(c => link(c.key))] : []))] : [])),
-      section(`Watch them train on “${catalog.presets.network[n.stage]}”`,
-        el("div", { id: "reel" },
-          el("div", { className: "legend" }, who(v.title, 0), who(n.title, 1)),
-          hillcv,
-          el("canvas", { id: "reelcurve", ariaLabel: "Loss of both against examples seen" }),
-          el("button", { className: "link", textContent: "Save the curve as PNG", onclick: () => Object.assign(document.createElement("a"), { href: $("reelcurve").toDataURL("image/png"), download: `${key}-loss.png` }).click() }),
-          el("p", { className: "small" }, el("span", { id: "reelclock" }), H ? `. Height = loss, on a flat slice through all ${H.weights} weights that holds ${Math.round(100 * H.share)}% of their movement. Curves: this run; shaded: the middle half of 20 runs${HELD.has(n.stage) ? "; dashed: loss on held-out points" : ""}. ${GL.ready() ? "Drag to turn, click" : "Click"} to pause.` : "")),
-        ...bars(ev),
-        el("div", { className: "acts" }, el("button", { className: "go", textContent: "Open both in the lab", onclick: () => watch(ev) }), pickOther)),
-      section(n.problem ? "What it fixes" : "What it does", ...parts(n)),
-      section("The rule",
-        el("p", { className: "small template" }, "Every optimizer steps ", math(catalog.lineage.template), n.parents.length ? ". Marked in both columns:" : ". This one sets the direction and the scale."),
-        ...(n.parents.length ? [el("p", { className: "small template" }, swatch("old", "before"), " → ", swatch("new", `what ${n.title} does instead`))] : []),
-        rule(n),
-        el("p", { className: "small", textContent: "Point at a symbol to see it in both columns." }),
-        ...(n.key === "muon" || n.key === "shampoo" ? spectrumChart() : [])),
-      ...sharpChart(n),
-      ...byHand(n),
-      ...exercise(n),
-      ...(bench?.sweep ? [section("How touchy is the learning rate?", ...sweep(n))] : []),
-      ...rangeTest(n),
-      ...pytorch(n),
-      el("details", { className: "more" }, el("summary", { textContent: cd ? `The whole code, and every line that differs from ${cd.o.title}` : "The whole code" }),
-        ...(cd ? [el("p", { className: "small legend2" }, el("span", { className: "del key" }, `− ${out} line${out === 1 ? "" : "s"} of ${cd.o.title}`), el("span", { className: "add key" }, `+ ${inn} new line${inn === 1 ? "" : "s"}`))] : []),
-        ...(n.code ? [codeBlock(cd ? cd.d : n.code.replace(/\n+$/, "").split("\n").map(t => [" ", t]))]
-          : [el("p", { className: "small", textContent: "Not in the editor: it needs matrix roots or singular values. Start from Muon instead." })]),
-        el("div", { className: "acts" }, el("button", { textContent: n.code ? "Start your own from this" : "Start your own from Muon", onclick: () => startFrom(full, `Started from ${n.code ? n.title : "Muon"}. Change a line, press Run, then test it on all five problems.`) }))));
-    if (T.on) history.replaceState(null, "", `#optimizers/${key}`);
-    // a small table of contents that stays at the top of the card
-    const heads = [...box.querySelectorAll(":scope > section > h4")];
-    heads.forEach((h, i) => h.id = `part${i}`);
-    const toc = el("nav", { className: "toc", ariaLabel: "Parts of this card" }, ...heads.map((h, i) => el("a", { href: `#optimizers/${key}`, textContent: h.textContent.replace(/ on “.*”$/, "").replace(/^Watch them train$/, "Watch"), onclick: ev => { ev.preventDefault(); h.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" }); } })));
-    box.querySelector("header").after(toc);
+      bar, ...panes);
+    go(tab);
     held = false; play(n);
-    if (tapped && $("treemap").classList.contains("list")) box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+    if (tapped && $("treemap").classList.contains("list") && box.getBoundingClientRect().top < 0) box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   }
   const math = html => { const s = el("span", { className: "mathin" }); s.innerHTML = html; return s; }; // our own MathML, from lineage.py
 
@@ -497,8 +512,9 @@ const Tree = (() => {
     if (asTable) table(); else layout();
   }
 
-  function open(key) {
+  function open(key, part) {
     if (key && catalog?.lineage?.nodes.some(n => n.key === key)) picked = key;
+    if (part) tab = part;
     if (!catalog?.lineage) return;
     Game.close(); T.on = true; document.body.classList.add("reading"); $("tree").hidden = false;
     document.querySelectorAll("#tabs a").forEach(a => a.id === "treetab" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));

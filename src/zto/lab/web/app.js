@@ -4,6 +4,7 @@ const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const KINDS = { surface: "landscape", network: "network", flight: "flight", maze: "maze", tour: "tsp", harvest: "harvest" }, TAB = Object.fromEntries(Object.entries(KINDS).map(e => e.reverse()));
 const LETTER = "ABCD", calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
+const narrow = matchMedia("(max-width:900px)"); // phones and narrow windows: some parts fold away
 
 /* ---- engine: the Python solvers, reached over HTTP (local lab) or inside a worker (hosted page) ---- */
 const Engine = {
@@ -15,7 +16,7 @@ const Engine = {
       const worker = new Worker("worker.js", { type: "module" }), waiting = new Map(); let n = 0, up, down; this.worker = worker;
       const boot = new Promise((a, b) => { up = a; down = b; });
       worker.onmessage = ({ data }) => {
-        if (data.status) $("engine").textContent = data.status;
+        if (data.status) status(data.status, "loading");
         else if (data.ready) up();
         else if (data.failed) down(new Error(data.failed));
         else { waiting.get(data.id)(JSON.parse(data.answer)); waiting.delete(data.id); }
@@ -37,6 +38,11 @@ const Engine = {
   async ask(m) { const a = await this.send(m); if (a.error) throw new Error(a.error); return a.ok; },
 };
 
+function status(text, state) { // the Python engine: a pill in the header, with a moving bar while it loads
+  const e = $("engine"); e.dataset.state = state; e.replaceChildren(el("i"), el("span", { textContent: text }));
+  document.body.classList.toggle("pyloading", state === "loading" && !Engine.ready);
+  if (state === "ready") setTimeout(() => { if (e.dataset.state === "ready") e.dataset.state = "idle"; }, 2500);
+}
 /* ---- state ---- */
 let K = "landscape", catalog = null, bench = null, job = 0;
 const S = {}; // per kind: { spec, P, methods, params, budget, seed, runs, undo }
@@ -76,9 +82,10 @@ function buildPanels() {
     const head = el("header"); head.append(el("span", { className: "badge", textContent: LETTER[i] || i + 1 }), pick, el("span", { className: "set" }));
     card.append(head, el("canvas", { ariaLabel: "Search in progress" }), el("div", { className: "gauge", hidden: K !== "harvest" && K !== "network" }), el("div", { className: "now" }),
       el("p", { className: "note" }), el("p", { className: "picture" }),
-      ...(REPLAY || K !== "network" ? [] : [el("button", { className: "how", textContent: "Where do 8 runs disagree?", onclick: () => ensemble(i) })]),
-      ...(REPLAY ? [] : [el("button", { className: "how", textContent: "How it works: equations and code", onclick: () => { guidePick = i; guide(); $("guide").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" }); } })]),
-      el("details", {}, el("summary", { textContent: "Settings" }), el("div", { className: "knobs" })));
+      el("div", { className: "ptools" },
+        el("details", {}, el("summary", { textContent: "Settings" }), el("div", { className: "knobs" })),
+        ...(REPLAY ? [] : [el("button", { className: "how", textContent: "How it works", title: "Its idea, and its rule as equations beside the Python", onclick: () => { guidePick = i; guide(); $("guide").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" }); } })]),
+        ...(REPLAY || K !== "network" ? [] : [el("button", { className: "how", textContent: "8 runs: where unsure?", title: "Train the same method from 8 other first weights and shade where their answers differ", onclick: () => ensemble(i) })])));
     return card;
   }));
   for (let i = 0; i < many; i++) if (!REPLAY) knobs(i); else panel(i).querySelector("select").disabled = true;
@@ -151,7 +158,7 @@ async function solve(which = [0, 1, 2, 3], describe = false) {
   save(); if (REPLAY) return;
   const mine = ++job, s = S[K], kind = K;
   if (!Engine.ready) { say("The Python engine is still starting. Your change runs as soon as it is up."); solve.queued = [which, describe || solve.queued?.[1]]; return; }
-  say(""); $("engine").textContent = "Solving";
+  say(""); status("Solving", "loading");
   try {
     if (describe) { const P = await Engine.ask({ op: "describe", problem: s.spec }); if (mine !== job) return; s.P = P; s.failed = []; s.runs = [null, null, null, null]; which = [0, 1, 2, 3]; about(); if (s.fresh) { s.fresh = false; s.draft = null; buildFields(); } drawEditor(); }
     // slots left empty by a run that was overtaken are filled as well
@@ -166,8 +173,8 @@ async function solve(which = [0, 1, 2, 3], describe = false) {
       s.failed[i] = null; if (own) Code.learn(R, i);
       s.runs[i] = R; top_ = longest(); restart(); refresh();
     }
-    $("engine").textContent = "Ready"; Code.verdict();
-  } catch (e) { if (mine === job) { say(e.message[0].toUpperCase() + e.message.slice(1)); $("engine").textContent = "Ready"; } }
+    status("Ready", "idle"); Code.verdict();
+  } catch (e) { if (mine === job) { say(e.message[0].toUpperCase() + e.message.slice(1)); status("Ready", "idle"); } }
 }
 function say(text) { $("message").textContent = text; }
 function restart() { clock = calm ? 1 : 0; playing = !calm; shown = []; }
@@ -189,7 +196,7 @@ function paint() {
   const s = S[K]; if (Game.on || Tree.on || !s || !s.P) return;
   const e = effortAt(clock);
   $("play").classList.toggle("paused", !playing); $("play").ariaLabel = playing ? "Pause" : "Play";
-  $("time").value = clock * 1000; $("spent").textContent = `${num(e)} ${unit()}`;
+  $("time").value = clock * 1000; $("spent").textContent = `${num(e)} ${e === 1 ? unit().replace(/s$/, "").replace(/ies$/, "y") : unit()}`;
   [...$("panels").children].forEach((card, i) => {
     const R = s.runs[i], canvas = card.querySelector("canvas"), tag = R ? frameAt(R, e) : -1;
     if (shown[i] === tag) { if (moving) stage3d(canvas, s.P, R, tag, i); return; } shown[i] = tag;
@@ -408,9 +415,9 @@ function remember() { const s = S[K]; s.undo.push(JSON.stringify(editable())); i
 function undo() { const s = S[K]; if (!s.undo.length) return; s.draft = JSON.parse(s.undo.pop()); buildFields(); drawEditor(); commit(true); }
 async function replace(ask) { // a whole new problem from the engine
   if (!Engine.ready) return say("The Python engine is still starting. Try again in a moment.");
-  $("engine").textContent = "Building";
+  status("Building", "loading");
   try { const P = await Engine.ask(ask); remember(); const s = S[K]; s.spec = P.spec; if (P.kind !== K) { const k = P.kind; S[k].undo.push(JSON.stringify(S[k].draft || S[k].P.spec)); S[k].draft = P.spec; S[k].spec = P.spec; S[k].P = P; S[k].runs = [null, null, null, null]; location.hash = TAB[k]; return; } s.draft = P.spec; buildFields(); drawEditor(); commit(true); }
-  catch (e) { say(e.message[0].toUpperCase() + e.message.slice(1)); $("engine").textContent = "Ready"; }
+  catch (e) { say(e.message[0].toUpperCase() + e.message.slice(1)); status("Ready", "idle"); }
 }
 function buildEditor() {
   const s = S[K];
@@ -586,14 +593,23 @@ const LABS = {
     ["A longer battery", "With more range the greedy rule catches up, but not all the way.", "long", ["greedy_value", "hill_climb", "annealing", "ants"]],
   ],
 };
+const GROUPS = { network: [["Why they differ", ["Inputs out of scale", "A slope that fades", "Look ahead or not", "Muon with and without a gate", "Three new ones"]],
+  ["Rates and batches", ["Adam at four rates", "A falling rate", "Batch of 1, 8, 32 or 128", "Batch of 2, as in 3D MRI"]],
+  ["Medical data", ["Small lesion", "Dice + cross-entropy", "Learning the wrong labels", "Another scanner", "Real data: breast cancer"]]] };
 function labs() {
-  $("labs").replaceChildren(...(REPLAY ? [] : [el("span", { textContent: "Try" })]), ...(REPLAY ? [] : LABS[K]).map((lab, n) => {
-    const [title, , preset, methods, params] = lab, b = el("button", { textContent: title, ariaPressed: String(S[K].lab === n) });
+  if (REPLAY) return $("labs").replaceChildren();
+  const button = n => {
+    const [title, , preset, methods, params] = LABS[K][n], b = el("button", { textContent: title, ariaPressed: String(S[K].lab === n) });
     b.onclick = () => { const s = S[K]; s.lab = n; s.note = null; s.draft = null; s.spec = { kind: K, preset }; s.methods = [...methods]; s.params = structuredClone(params || [{}, {}, {}, {}]); s.budget = catalog.budgets[K]; s.failed = []; buildPanels(); labs(); $("budget").value = s.budget; $("preset").value = preset; solve([0, 1, 2, 3], true).then(() => { if (s === S[K] && s.P.spec) { s.draft = null; buildFields(); drawEditor(); } }); };
     return b;
-  }), ...(REPLAY ? [] : [el("button", { textContent: "Your own method", onclick: () => Code.show(true) })]));
+  };
+  const sets = GROUPS[K] || [["Experiments", LABS[K].map(l => l[0])]], index = t => LABS[K].findIndex(l => l[0] === t), on = S[K].lab != null ? LABS[K][S[K].lab][0] : "";
+  const box = el("details", { className: "labsbox", open: !narrow.matches || labs.opened }, el("summary", {}, el("b", { textContent: "Experiments" }), el("span", { textContent: on ? ` · ${on}` : ` · ${LABS[K].length} ready to run` })));
+  box.ontoggle = () => { labs.opened = box.open; };
+  $("labs").replaceChildren(box); box.append(...sets.map(([name, titles]) => el("div", { className: "lgroup", role: "group", ariaLabel: name }, el("span", { textContent: name }), el("div", { className: "lrow" }, ...titles.map(index).filter(n => n >= 0).map(button)))),
+    el("div", { className: "lgroup own" }, el("span", { textContent: "Your own" }), el("div", { className: "lrow" }, el("button", { className: "ownbtn", textContent: "Write your own method", onclick: () => Code.show(true) }))));
 }
-function about() { const P = S[K].P; $("title").textContent = P.title; $("hint").textContent = S[K].note || (S[K].lab != null && LABS[K][S[K].lab][1]) || P.hint || ""; const flat = !solid() || !GL.ready(); $("key").textContent = [KEY[K][flat ? 1 : 0] || KEY[K][0], !flat && "Drag a panel to turn all four.", !REPLAY && TOUCH[K]].filter(Boolean).join(" "); $("flat").hidden = !(K === "landscape" || K === "maze" || K === "network"); $("flat").textContent = S[K].flat ? "3D" : "2D"; $("flat").ariaLabel = S[K].flat ? "Show in 3D" : "Show flat"; }
+function about() { const P = S[K].P, lab = S[K].lab != null && LABS[K][S[K].lab]; $("title").textContent = P.title; $("hint").textContent = S[K].note || (lab && lab[1]) || P.hint || ""; $("hint").classList.toggle("callout", !!(S[K].note || lab)); $("labname").textContent = lab ? (lab[0] === P.title ? "Experiment" : `Experiment: ${lab[0]}`) : S[K].note ? "From the family tree" : "";  const flat = !solid() || !GL.ready(); $("key").textContent = [KEY[K][flat ? 1 : 0] || KEY[K][0], !flat && "Drag a panel to turn all four.", !REPLAY && TOUCH[K]].filter(Boolean).join(" "); $("flat").hidden = !(K === "landscape" || K === "maze" || K === "network"); $("flat").textContent = S[K].flat ? "3D" : "2D"; $("flat").ariaLabel = S[K].flat ? "Show in 3D" : "Show flat"; }
 function show(kind) {
   Game.close(); Tree.close();
   K = kind; job++; const s = S[K];
@@ -646,13 +662,17 @@ function readShared() {
   try { const st = JSON.parse(unb64(location.hash.slice(at + 3))); return KINDS[TAB[st.k]] ? st : null; } catch { return null; } finally { history.replaceState(null, "", location.hash.slice(0, at)); }
 }
 $("share").onclick = shareLink;
-function openHome() { Game.close(); Tree.close(); document.body.classList.add("home"); $("home").hidden = false; if (location.hash !== "#home") history.replaceState(null, "", "#home"); }
+// on a phone the problem editor folds away under one button, so the four panels come first
+function fold(shut) { $("editor").classList.toggle("folded", shut && narrow.matches); $("fold").ariaExpanded = String(!shut); }
+$("hint").onclick = () => $("hint").classList.toggle("full"); // on a phone a long experiment text opens with a tap
+$("fold").onclick = () => fold(!$("editor").classList.contains("folded")); fold(true); narrow.addEventListener("change", () => fold(true));
+function openHome() { Game.close(); Tree.close(); document.body.classList.add("home"); document.querySelectorAll("#tabs a").forEach(a => a.removeAttribute("aria-current")); $("home").hidden = false; if (location.hash !== "#home") history.replaceState(null, "", "#home"); }
 function closeHome() { document.body.classList.remove("home"); $("home").hidden = true; }
 function route() { // the game is a page of its own; the six worlds share the lab
   if (location.hash === "#home") { if (route.ready) openHome(); return true; }
   closeHome();
   if (location.hash === "#game") { if (Game.levels) Game.open(); return true; }
-  if (location.hash.startsWith("#optimizers")) { if (route.ready) Tree.open(location.hash.split("/")[1]); return true; }
+  if (location.hash.startsWith("#optimizers")) { if (route.ready) Tree.open(...location.hash.split("/").slice(1, 3)); return true; }
   if (location.hash === "#lab") { history.replaceState(null, "", `#${TAB[K]}`); if (route.ready) show(K); return true; }
   const k = fromHash(); if (k && route.ready && (k !== K || Game.on || Tree.on)) show(k); return !!k;
 }
@@ -685,15 +705,16 @@ document.fonts?.ready.then(redraw);
     about(); top_ = longest(); refresh(); requestAnimationFrame(tick); return;
   }
   const hosted = document.querySelector("meta[name=engine]").content === "worker", get = async f => (await fetch(f)).json(), old = restore();
+  const home = !location.hash && !old.tab; // a first visit starts at the three doors, before anything has loaded
+  if (home || location.hash === "#home") { document.body.classList.add("home"); $("home").hidden = false; }
   const started = Engine.start();
-  $("engine").textContent = "Starting Python";
+  status("Starting Python", "loading");
   if (hosted) catalog = await get("catalog.json"); else { await started; catalog = await Engine.ask({ op: "catalog" }); }
   const played = await (hosted ? get("game.json") : Engine.ask({ op: "game" })).catch(() => null); // the five levels are recorded, so the game does not wait for Python
   if (played) { Game.levels = played.levels; Game.hands(); } else $("gametab").hidden = true;
   requestAnimationFrame(tick);
   const shared = readShared(); // an experiment someone sent as a link
   if (shared) (old.kinds ||= {})[shared.k] = { spec: shared.spec, methods: shared.m, params: shared.p, budget: shared.b, seed: shared.s, code: shared.c ?? old.kinds?.[shared.k]?.code };
-  const home = !location.hash && !old.tab; // a first visit starts at the three doors
   const reading = location.hash.startsWith("#optimizers") || (!location.hash && old.tab === "optimizers");
   if (played && !reading && !home && location.hash !== "#home" && (location.hash === "#game" || (!fromHash() && location.hash !== "#lab" && (!old.tab || old.tab === "game")))) Game.open();
   for (const list of Object.values(catalog.methods)) list.unshift({ key: "own", title: "My method", family: "your own", picture: "Your own code.", params: [] });
@@ -707,10 +728,10 @@ document.fonts?.ready.then(redraw);
     if (hosted) { const rec = await get(`start-${k}.json`); S[k].P = rec.problem; if (same) S[k].runs = rec.runs; else S[k].stale = true; } // recorded with the same solvers, so there is something to watch while Python loads
     else S[k].P = await Engine.ask({ op: "describe", problem: S[k].spec }).catch(async () => { S[k].spec = first; return Engine.ask({ op: "describe", problem: first }); });
   }
-  route.ready = true;
+  route.ready = true; document.body.classList.remove("booting");
   if (!Game.on || fromHash()) show(fromHash() || (KINDS[TAB[old.tab]] ? old.tab : reading ? "network" : "landscape"));
-  if (reading) Tree.open(location.hash.split("/")[1]);
-  if (home || location.hash === "#home") openHome();
-  try { await started; $("engine").textContent = "Ready"; Game.ready(); if (solve.queued) solve(...solve.queued); }
-  catch (e) { $("engine").textContent = "Playback only"; say(`The Python engine did not start (${e.message}). The recorded runs still play; to solve your own problems run “zto lab” from the repository.`); }
+  if (reading) Tree.open(...location.hash.split("/").slice(1, 3));
+  if (home && !location.hash || location.hash === "#home") openHome();
+  try { await started; status("Ready", "ready"); document.body.classList.remove("booting"); Game.ready(); if (solve.queued) solve(...solve.queued); }
+  catch (e) { status("Playback only", "failed"); document.body.classList.remove("booting"); say(`The Python engine did not start (${e.message}). The recorded runs still play; to solve your own problems run “zto lab” from the repository.`); }
 })();

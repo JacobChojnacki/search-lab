@@ -123,7 +123,8 @@ Every card also gives the optimizer as one line of PyTorch with a copy button, a
 30-million-weight model such as a 3D U-Net, Adam's two numbers per weight are 240 MB on top of the weights. A **range test**
 (Smith 2017) trains once while the rate grows ten-thousandfold and shows where the loss is lowest. The gradient-descent cards show
 the **edge of stability** (Cohen et al. 2021): the steepest curvature of the loss climbs until it reaches 2 divided by the rate,
-and goes no higher. A small bar at the top of each card jumps to its parts, and the page remembers which exercises you solved.
+and goes no higher. Each card has five tabs (Overview, The rule, Practice, Learning rate, In PyTorch), each with its own link such as
+`#optimizers/adam/rule`, and the page remembers which exercises you solved.
 
 **In the lab too.** Under the four panels, *How they work* explains each method racing there, in every world: what it does, when it shines,
 where it struggles, and its rule as equations with the Python that does each step beside them.
