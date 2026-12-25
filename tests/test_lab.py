@@ -1,0 +1,156 @@
+import itertools
+import json
+import math
+import random
+
+import pytest
+
+from zto.lab import Harvest, Landscape, Maze, Run, Tour, compare, load, methods_for, solve
+from zto.lab.api import PRESETS, catalog, from_spec, handle
+from zto.lab.landscape import LANDSCAPES, compile_expression
+
+EVERY = [(kind, name, m.key) for kind, name in [("landscape", "rastrigin"), ("maze", "trap"), ("maze", "muddy"), ("tsp", "italy"),
+                                               ("tsp", "course"), ("harvest", "sites")]
+         for m in methods_for(load(name))]
+
+
+def is_path(maze, path):
+    return path[0] == maze.start and all(b in maze.next[a] for a, b in zip(path, path[1:]))
+
+
+@pytest.mark.parametrize("kind,name,key", EVERY)
+def test_every_method_reports_honestly(kind, name, key):
+    """Within budget, a valid solution, the cost it claims, frames in order, reproducible, plain JSON."""
+    problem = from_spec({"kind": kind, "preset": name})
+    run = solve(problem, key, budget=2500, seed=3)
+    assert 0 < run["effort"] <= 2500
+    efforts = [f["e"] for f in run["frames"]]
+    assert efforts == sorted(efforts) and efforts[-1] == run["effort"]
+    bests = [f["b"] for f in run["frames"] if f["b"] is not None]
+    assert bests == sorted(bests, reverse=True)
+    assert json.dumps(run, allow_nan=False) == json.dumps(solve(problem, key, budget=2500, seed=3), allow_nan=False)
+    if run["cost"] is None:
+        return
+    if kind == "tsp":
+        assert sorted(run["best"]) == list(range(problem.size))
+        assert problem.cost(run["best"]) == pytest.approx(run["cost"])
+        assert run["cost"] >= problem.reference() - 1e-6
+    elif kind == "harvest":
+        trip = run["best"]["t"]
+        stops = [problem.depot, *(problem.points[i] for i in trip), problem.depot]
+        assert sum(math.dist(a, b) for a, b in zip(stops, stops[1:])) <= problem.range_limit + 1e-9
+        assert len(set(trip)) == len(trip)
+        assert problem.total - sum(problem.values[i] for i in trip) == pytest.approx(run["cost"], abs=2e-3)
+    elif kind == "maze":
+        assert is_path(problem, run["best"])
+        if run["best"][-1] == problem.exit:
+            assert problem.path_cost(run["best"]) == run["cost"] >= problem.reference()
+
+
+def test_exact_solver_agrees_with_brute_force():
+    rng = random.Random(0)
+    for symmetric in (True, False):
+        d = [[0 if i == j else rng.randint(1, 30) for j in range(7)] for i in range(7)]
+        if symmetric:
+            d = [[d[min(i, j)][max(i, j)] for j in range(7)] for i in range(7)]
+        tour = Tour(matrix=d)
+        assert tour.reference() == min(tour.cost([0, *p]) for p in itertools.permutations(range(1, 7)))
+
+
+def test_course_matrix_has_the_optimum_found_in_the_notebook():
+    assert load("course").reference() == 46
+
+
+@pytest.mark.parametrize("name", PRESETS["maze"])
+def test_exact_searches_find_the_cheapest_path(name):
+    maze = load(name)
+    assert solve(maze, "astar")["cost"] == solve(maze, "dijkstra")["cost"] == maze.reference()
+
+
+def test_the_trap_separates_gradient_descent_from_the_rest():
+    runs = {r["method"]: r for r in compare(load("trap"), ["gradient", "potential", "astar"]).runs}
+    assert runs["gradient"]["cost"] is None and "stuck" in runs["gradient"]["reason"]
+    assert runs["potential"]["cost"] is not None
+    assert runs["astar"]["solved"]
+
+
+@pytest.mark.parametrize("name", LANDSCAPES)
+def test_known_optima_are_optima(name):
+    surface = Landscape(name)
+    for point in surface.optima():
+        assert surface.cost(point) == pytest.approx(surface.optimum, abs=1e-3)
+    rng = random.Random(0)
+    assert all(surface.cost(surface.random(rng)) >= surface.optimum - 1e-3 for _ in range(2000))
+
+
+def test_gradient_methods_solve_a_bowl_and_fail_on_flat_steps():
+    for key in ("momentum", "adam", "bfgs"):
+        assert solve(Landscape("bowl"), key)["solved"]
+        assert not solve(Landscape("terraces"), key)["solved"]
+
+
+def test_a_maze_without_exit_route_is_reported_not_crashed():
+    maze = Maze("#######\n#S.#.E#\n#######")
+    for m in methods_for(maze):
+        run = solve(maze, m.key, budget=500)
+        assert not run["solved"] and run["frames"] and run["score"] in ("No solution", "No way out")
+
+
+@pytest.mark.parametrize("bad", ["__import__('os')", "x.real", "(lambda: 1)()", "[x]", "x if y else 1", "open('f')", "'a'", "z", "x +"])
+def test_formulas_cannot_run_code(bad):
+    with pytest.raises(ValueError):
+        compile_expression(bad)
+
+
+def test_formulas_survive_overflow_and_undefined_points():
+    assert Landscape(expr="9^9^9 + x", bounds=(0, 1)).cost([0, 0]) == 1e12
+    assert Landscape(expr="sqrt(x) + y^2", bounds=(-1, 1)).optimum == pytest.approx(0, abs=1e-6)
+
+
+def test_load_recognises_its_inputs(tmp_path):
+    (tmp_path / "m.txt").write_text("#####\n#S.E#\n#####")
+    (tmp_path / "c.csv").write_text("name,x,y\nA,0,0\nB,0,1\nC,1,1\nD,1,0")
+    (tmp_path / "s.csv").write_text("x,y,value\n0,0,1\n0,1,2\n1,1,3")
+    assert isinstance(load(tmp_path / "m.txt"), Maze)
+    cities = load(str(tmp_path / "c.csv"))
+    assert isinstance(cities, Tour) and cities.names == list("ABCD") and cities.reference() == pytest.approx(4)
+    assert isinstance(load(tmp_path / "s.csv"), Harvest)
+    assert isinstance(load("sin(x) + y^2"), Landscape)
+    assert load([[0, 1, 2, 3], [1, 0, 4, 5], [2, 4, 0, 6], [3, 5, 6, 0]]).size == 4
+    for bad in ("missing.txt", "#####\n#S..#\n#####", "a,1,2\nb,3"):
+        with pytest.raises(ValueError):
+            load(bad)
+
+
+def test_specs_rebuild_the_same_problem():
+    for kind, group in PRESETS.items():
+        for name in group:
+            problem = load(name)
+            assert load(json.loads(json.dumps(problem.spec()))).describe()["spec"] == problem.spec(), (kind, name)
+
+
+def test_the_meter_cannot_be_overdrawn():
+    from zto.lab.core import BudgetExhausted
+
+    run = Run(load("bowl"), budget=3)
+    for _ in range(3):
+        run.evaluate([1, 1])
+    with pytest.raises(BudgetExhausted):
+        run.evaluate([0, 0])
+    assert run.used == 3
+
+
+def test_unknown_names_are_explained():
+    with pytest.raises(ValueError, match="Available"):
+        solve(load("trap"), "adam")
+    with pytest.raises(ValueError, match="has no parameter"):
+        solve(load("bowl"), "gradient", speed=3)
+    assert "error" in json.loads(handle('{"op":"nope"}'))
+    assert set(catalog()["methods"]) == set(PRESETS)
+
+
+def test_replay_page_is_self_contained(tmp_path):
+    maze = Maze("#####\n#S.E#\n#####", title="</script><script>alert(1)</script>")
+    page = compare(maze, ["astar"]).save_html(tmp_path / "r.html").read_text(encoding="utf-8")
+    assert "alert(1)</script>" not in page
+    assert 'src="app.js"' not in page and "style.css" not in page

@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name        = "zto"
-version     = "0.0.4"
+version     = "0.1.0"
 description = "Codebase for ZTO - advanced optimization techniques"
 readme= "README.md"
-requires-python = ">= 3.8, <= 3.12"
+requires-python = ">= 3.10"
 
 dependencies = [
     "numpy",
@@ -37,12 +37,23 @@ lint = [
     "pymarkdownlnt ~= 0.9",
     "pre-commit ~= 2.20",
 ]
-dev = ["zto[jupyter, lint]"]
+test = ["pytest"]
+dev = ["zto[jupyter, lint, test]"]
+
+[project.scripts]
+zto = "zto.lab.cli:main"
 
 [project.urls]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"zto.lab" = ["web/*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
 
 [tool.black]
 line_length = 120
