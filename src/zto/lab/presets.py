@@ -86,6 +86,9 @@ PRESETS = {
         "squeezed": ("Inputs out of scale", lambda: moons(
             hidden=(8,), scale=(2, 0.04), title="Inputs out of scale",
             hint="Two moons again, but the network gets one coordinate fifty times smaller, like metres next to kilometres.")),
+        "few": ("Few noisy points", lambda: moons(
+            n=30, seed=7, noise=0.2, hidden=(16, 16), title="Few noisy points",
+            hint="Thirty points and 337 weights: the network can learn every point by heart. The held-out points show whether it learned the shape.")),
         "deep": ("Deep and fading", lambda: moons(
             hidden=(6, 6, 6, 6), activation="sigmoid", title="Deep and fading",
             hint="Four sigmoid layers. On the way back each one multiplies the slope by a quarter at most, so the first layer hears a whisper.")),

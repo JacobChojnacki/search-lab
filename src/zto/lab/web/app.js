@@ -444,6 +444,7 @@ function drawEditor() {
     const [x, y, w, h] = where(ev), d = editable();
     if (K === "landscape") { const [a, b] = S[K].P.bounds; d.start = [a + Math.max(0, Math.min(1, x / w)) * (b - a), a + (1 - Math.max(0, Math.min(1, y / h))) * (b - a)]; }
     else if (K === "network") {
+      delete d.test; // the held-out points belonged to the preset, not to these points
       const [lo, hi] = S[K].P.bounds, p = [lo + Math.max(0, Math.min(1, x / w)) * (hi - lo), hi - Math.max(0, Math.min(1, y / h)) * (hi - lo)], far = q => Math.hypot(q[0] - p[0], q[1] - p[1]) / (hi - lo);
       if (Edit.tool === "cut") { const keep = d.points.filter(q => far(q) > .035); if (keep.length >= 4 && new Set(keep.map(q => q[2])).size === 2) d.points = keep; else say("Keep at least four points, some of each kind."); }
       else if (d.points.length < 600 && (first || d.points.every(q => far(q) > .03))) d.points.push([+p[0].toFixed(3), +p[1].toFixed(3), +Edit.tool]);
@@ -501,6 +502,8 @@ const LABS = {
     ["Batch of 1, 8, 32 or 128", "The same SGD and the same number of examples: many shaky steps, or a few steady ones. With a batch of 1, some seeds shake the network to pieces.", "spiral", ["sgd", "sgd", "sgd", "sgd"], [{ rate: .3, batch: 1 }, { rate: .3, batch: 8 }, { rate: .3, batch: 32 }, { rate: .3, batch: 128 }]],
     ["Muon with and without a gate", "Our own experiment. Muon turns every direction of a layer up to the same loudness, noise included; the gate turns up only what stands above the measured noise. At a fitting rate (A, B) the two end about level over many seeds. At three times that rate (C, D) the gate ends lower, but above A.", "noisy", ["muon", "noise_muon", "muon", "noise_muon"], [{ rate: .1 }, { rate: .1 }, { rate: .3 }, { rate: .3 }]],
     ["Adam at four rates", "From far too low to far too high, ten times more each. Nothing else you can choose matters as much.", "spiral", ["adam", "adam", "adam", "adam"], [{ rate: .001 }, { rate: .01 }, { rate: .1 }, { rate: 1 }]],
+    ["A falling rate", "The same Adam and SGD with a constant rate (A, B), and with a short warmup followed by a rate that falls like a cosine to zero (C, D). The falling rate lets them settle at the end instead of rattling around the bottom.", "spiral", ["adam", "sgd", "adam", "sgd"], [{}, {}, { schedule: "warmup + cosine" }, { schedule: "warmup + cosine" }]],
+    ["Three new ones", "Lion keeps only the sign, Schedule-Free AdamW averages its own path, Shampoo is Adagrad for whole layers. Against AdamW, on the deep network where slopes fade.", "deep", ["adamw", "lion", "schedule_free", "shampoo"]],
     ["Look ahead or not", "Momentum with its Nesterov version, Adam with its Nesterov version. The difference is real, and small.", "spiral", ["momentum", "nesterov", "adam", "nadam"]],
   ],
   landscape: [
@@ -576,7 +579,7 @@ $("seed").onchange = () => { S[K].seed = Math.max(0, Math.floor(+$("seed").value
 $("run").onclick = () => { S[K].seed = Math.floor(Math.random() * 1e6); $("seed").value = S[K].seed; solve(); };
 function route() { // the game is a page of its own; the six worlds share the lab
   if (location.hash === "#game") { if (Game.levels) Game.open(); return true; }
-  if (location.hash === "#optimizers") { if (route.ready) Tree.open(); return true; }
+  if (location.hash.startsWith("#optimizers")) { if (route.ready) Tree.open(location.hash.split("/")[1]); return true; }
   if (location.hash === "#lab") { history.replaceState(null, "", `#${TAB[K]}`); if (route.ready) show(K); return true; }
   const k = fromHash(); if (k && route.ready && (k !== K || Game.on || Tree.on)) show(k); return !!k;
 }
@@ -586,8 +589,8 @@ function watchLab(preset, methods, params, note) { // the family tree sends a pa
   s.params = params.map(p => ({ ...p })); s.budget = catalog.budgets.network; s.failed = []; s.runs = [null, null, null, null]; s.stale = true;
   if (location.hash === "#network") show("network"); else location.hash = "network";
 }
-function startFrom(code, note) { // and code to start one's own from
-  const s = S.network; s.code = code; s.codeNote = note; Code.open = true;
+function startFrom(code, note, exercise) { // and code to start one's own from; an exercise names the optimizer to match
+  const s = S.network; s.code = code; s.codeNote = note; s.exercise = exercise || null; Code.open = true;
   if (location.hash === "#network") show("network"); else location.hash = "network";
 }
 function toLab(spec) { // a game map becomes an ordinary surface
@@ -615,7 +618,7 @@ document.fonts?.ready.then(redraw);
   const played = await (hosted ? get("game.json") : Engine.ask({ op: "game" })).catch(() => null); // the five levels are recorded, so the game does not wait for Python
   if (played) { Game.levels = played.levels; Game.hands(); } else $("gametab").hidden = true;
   requestAnimationFrame(tick);
-  const reading = location.hash === "#optimizers" || (!location.hash && old.tab === "optimizers");
+  const reading = location.hash.startsWith("#optimizers") || (!location.hash && old.tab === "optimizers");
   if (played && !reading && (location.hash === "#game" || (!fromHash() && location.hash !== "#lab" && (!old.tab || old.tab === "game")))) Game.open();
   for (const list of Object.values(catalog.methods)) list.unshift({ key: "own", title: "My method", family: "your own", picture: "Your own code.", params: [] });
   Code.open = !!old.coding; Code.hands();
@@ -630,7 +633,7 @@ document.fonts?.ready.then(redraw);
   }
   route.ready = true;
   if (!Game.on || fromHash()) show(fromHash() || (KINDS[TAB[old.tab]] ? old.tab : reading ? "network" : "landscape"));
-  if (reading) Tree.open();
+  if (reading) Tree.open(location.hash.split("/")[1]);
   try { await started; $("engine").textContent = "Ready"; Game.ready(); if (solve.queued) solve(...solve.queued); }
   catch (e) { $("engine").textContent = "Playback only"; say(`The Python engine did not start (${e.message}). The recorded runs still play; to solve your own problems run “zto lab” from the repository.`); }
 })();

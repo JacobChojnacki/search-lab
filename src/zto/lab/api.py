@@ -212,6 +212,32 @@ def _make(kind, size, seed, **options):
     return sites(min(70, max(5, int(size))), seed)
 
 
+CHECKS = (64, 256, 1024, 4000)  # examples seen: the exercise compares the losses after each of these
+
+
+def check(source: str, key: str) -> dict:
+    """An exercise: does this code train exactly like the optimizer `key` of the family tree?
+
+    Both run on the same points, first weights and batches. The settings come from the tree's own code for `key`, for every
+    argument of `source` with the same name. Returns where the losses part, if they do."""
+    node = next((n for n in NODES if n["key"] == key), None)
+    if node is None or not node["code"]:
+        raise ValueError(f"no exercise for {key}")
+    defaults = {p.name: p.default for p in build(node["code"]).params}
+    defaults.update({k: v for k, v in node.get("settings", {}).items() if k in defaults})  # as the tree runs it
+    mine = build(source)
+    settings = {p.name: defaults[p.name] for p in mine.params if p.name in defaults}
+    problem, rows = load("moons"), []
+    for budget in CHECKS:
+        a = solve(problem, mine, budget, 2, **settings)
+        b = solve(problem, node["lab"], budget, 2, **node.get("settings", {}))
+        same = a["cost"] is not None and b["cost"] is not None and abs(a["cost"] - b["cost"]) <= 1e-9 * abs(b["cost"]) + 1e-12
+        rows.append({"examples": budget, "mine": a["cost"], "theirs": b["cost"], "same": same})
+        if not same:
+            break
+    return {"key": key, "title": node["title"], "same": all(r["same"] for r in rows), "rows": rows, "settings": settings}
+
+
 def handle(request: str) -> str:
     """One JSON request in, one JSON answer out. The local server and the browser worker both speak only this."""
     try:
@@ -243,6 +269,8 @@ def handle(request: str) -> str:
             answer = solve(problem, chosen, budget, int(ask.get("seed", 0)), **settings)
             if chosen is not ask["method"]:
                 answer["knobs"], answer["printed"] = [asdict(p) for p in chosen.params], "".join(chosen.fn.printed)
+        elif op == "check":
+            answer = check(ask["source"], ask["key"])
         else:
             raise ValueError(f"unknown request {op}")
         return json.dumps({"ok": answer}, separators=(",", ":"))

@@ -23,6 +23,8 @@ const Code = (() => {
     $("source").value = code; wrong = 0; dress(); say(S[K].codeNote || ""); S[K].codeNote = null; $("printed").hidden = true; $("source").scrollTop = 0;
     $("words").tBodies[0].replaceChildren(...catalog.words[K].map(([w, price, what]) => el("tr", {}, el("td", {}, el("code", { textContent: w }), el("span", { textContent: what })), el("td", { textContent: price || "free" }))));
     $("trialbtn").hidden = K !== "network"; if (trial) trial.stop = true; $("trialout").replaceChildren(); $("trialout").classList.remove("old");
+    const ex = K === "network" && S[K].exercise && catalog.lineage.nodes.find(n => n.key === S[K].exercise);
+    $("checkbtn").hidden = !ex; if (ex) $("checkbtn").textContent = `Check against ${ex.title}`; $("checkout").replaceChildren();
     lay();
   }
 
@@ -57,6 +59,19 @@ const Code = (() => {
       el("div", { className: "scroll" }, el("table", { className: "trial" }, el("thead", {}, head), el("tbody", {}, ...body))),
       el("p", { className: "small", textContent: `Learned: loss below 0.1 within ${num(catalog.budgets.network)} examples. Small numbers: examples it took, the middle of the five runs. Same first weights and batches for every optimizer, your arguments at their defaults.` }));
   }
+  /* ---- an exercise: does the code train exactly like an optimizer of the tree? ---- */
+  async function check() {
+    if (!Engine.ready) return say("Python is still starting. Try again in a moment.");
+    const key = S[K].exercise, out = $("checkout"); out.textContent = "Training both, four times…";
+    try {
+      const R = await Engine.ask({ op: "check", source: S[K].code, key });
+      const row = R.rows.at(-1), fmt = c => c == null ? "nothing" : (+c).toPrecision(6);
+      out.replaceChildren(R.same
+        ? el("p", { className: "verdict right", textContent: `Exact match: your code trains like ${R.title}, step for step (the same loss after ${R.rows.map(r => num(r.examples)).join(", ")} examples).` })
+        : el("p", { className: "verdict wrong", textContent: `${R.rows.length > 1 ? `The same until ${num(R.rows.at(-2).examples)} examples, then` : "Already after 64 examples"} the losses part: yours ${fmt(row.mine)}, ${R.title} ${fmt(row.theirs)}. Compare your lines with the rule on ${R.title}'s card.` }),
+        el("p", { className: "small", textContent: `Both on Two moons, the same first weights and batches. Settings given to your code: ${Object.entries(R.settings).map(([k, v]) => `${k} = ${v}`).join(", ") || "none"}.` }));
+    } catch (e) { out.textContent = ""; failed(e.message); }
+  }
   function lay() { $("editor").hidden = G.open; $("coder").hidden = !G.open; document.querySelector(".top").classList.toggle("coding", G.open); }
   function show(on) {
     if (G.open === on) { if (on) $("source").focus({ preventScroll: true }); return; }
@@ -89,8 +104,8 @@ const Code = (() => {
       else if (ev.key === "Backspace" && t.selectionStart === t.selectionEnd && /^( {4})+$/.test(line)) { ev.preventDefault(); t.setSelectionRange(t.selectionStart - 4, t.selectionStart); document.execCommand("delete") || type(""); }
       free = ev.key === "Escape";
     };
-    $("example").onchange = () => { const code = catalog.examples[K][$("example").value][1], pick = $("example").value; t.select(); type(code); $("example").value = pick; t.setSelectionRange(0, 0); t.scrollTop = 0; run(); };
-    $("runcode").onclick = run; $("trialbtn").onclick = test; document.querySelector("[data-code]").onclick = () => show(true); document.querySelector("[data-problem]").onclick = () => show(false);
+    $("example").onchange = () => { S[K].exercise = null; $("checkbtn").hidden = true; $("checkout").replaceChildren(); const code = catalog.examples[K][$("example").value][1], pick = $("example").value; t.select(); type(code); $("example").value = pick; t.setSelectionRange(0, 0); t.scrollTop = 0; run(); };
+    $("runcode").onclick = run; $("trialbtn").onclick = test; $("checkbtn").onclick = check; document.querySelector("[data-code]").onclick = () => show(true); document.querySelector("[data-problem]").onclick = () => show(false);
   }
   return G;
 })();

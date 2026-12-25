@@ -77,13 +77,21 @@ right rate reached 0.13.
 
 The **Optimizers** tab starts from one idea: every optimizer answers three questions (which slope, which way, how far for each
 weight) and then takes the same step, $w \leftarrow w - \eta\,D/S$, with a direction $D$ and a scale $S$. A side-by-side table
-shows all eleven filling in those two slots. The family tree goes from gradient descent (1847) to Muon (2024). Each one says, in plain words, which
-problem of its parent it fixed, what that costs, gives a picture to remember it by, and shows what our own runs say about the pair, including
-where the newer one does worse. Click one and both train side by side as two balls rolling down a 3D hill. The hill is not a
-made-up surface: it is the real loss of that network, measured over the flat slice of its weights in which the two trainings
-moved most (that slice holds 85 to 99% of their movement, and the caption says how much). Its rule is there as a few lines of code, with the lines that are new compared with its
-parent marked. That code runs in the editor and gives exactly the same training as the built-in optimizer (Muon's is a
-simplified version), so any of them is a starting point for your own.
+shows all fourteen filling in those two slots, and prints on one page. The family tree goes from gradient descent (1847) through
+Adam, Shampoo, AdamW and Lion to Muon and Schedule-Free AdamW (2024). Each card says which problem of its parent it fixed, what
+that costs, and which common belief about it is wrong.
+
+Click one and it trains next to its parent as two balls rolling down a 3D hill, the real loss of that network over the flat slice
+of its weights in which the two moved most. Before it plays, the card asks you to guess which one gets there first, and then says
+whether you were right. The loss curve shows the middle half of 20 runs, not one lucky seed, and a second chart shows how touchy each
+optimizer is about its learning rate. AdamW is shown where its gain is real: on thirty noisy points, where the loss on held-out points
+(dashed) tells learning the shape from learning the points by heart.
+
+Every rule is written as equations beside the Python that does each step, the change from the parent marked in both. That code runs
+in the editor and trains exactly like the built-in optimizer. **Exercises** use that: start from SGD's code, turn it into Momentum,
+press *Check*, and the page says whether your losses match Momentum's to nine digits or where they part. Momentum, RMSprop and Adam
+also have one step to work out by hand. *Lecture mode* shows one card at a time in large type; the arrow keys walk the tree.
+Every card has its own link, such as `#optimizers/adam`.
 
 **In the lab too.** Under the four panels, *How they work* explains each method racing there, in every world: what it does, when it shines,
 where it struggles, and its rule as equations with the Python that does each step beside them.

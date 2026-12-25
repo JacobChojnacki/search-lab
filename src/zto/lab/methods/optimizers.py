@@ -8,6 +8,11 @@
     Adam       momentum and RMSprop together                     (Kingma & Ba 2015)
     NAdam      Adam with Nesterov's look ahead                   (Dozat 2016, without its momentum schedule)
     AdamW      Adam that also lets the weights shrink a little   (Loshchilov & Hutter 2019)
+    Lion       only the sign of a mixed speed: every weight      (Chen et al. 2023)
+               moves by exactly the step size
+    Schedule-Free AdamW   AdamW that averages its own path     (Defazio et al. 2024)
+               instead of needing a falling rate
+    Shampoo    Adagrad for whole matrices: L^(-1/4) G R^(-1/4)   (Gupta et al. 2018)
     Muon       a whole matrix at once: every direction of its    (Jordan et al. 2024; step scaled as in Liu et al. 2025)
                momentum gets the same length
     Noise-gated Muon   Muon whose directions buried in the measured gradient noise shrink to an SGD step. Our own
@@ -94,6 +99,20 @@ def adam(lr, beta=0.9, beta2=0.999, ahead=False):
     return step
 
 
+def lion(lr, beta1=0.9, beta2=0.99):
+    """Chen et al. 2023, found by a program search: the sign of a mix of speed and slope, so every weight moves by +-lr."""
+    m = None
+
+    def step(g):
+        nonlocal m
+        m = m or [0.0] * len(g)
+        mixed = [beta1 * a + (1 - beta1) * d for a, d in zip(m, g)]
+        m = [beta2 * a + (1 - beta2) * d for a, d in zip(m, g)]
+        return [-lr * ((u > 0) - (u < 0)) for u in mixed]
+
+    return step
+
+
 # ---- whole matrices ----
 # Matrices are lists of rows. In a layer's weight matrix a row is one neuron of the layer, a column one input of it.
 
@@ -166,6 +185,60 @@ def damped_polar(m, tau, basis=None):
     return (_t(out) if flip else out), q
 
 
+def _root(s, power, basis=None):
+    """s^power for a small symmetric matrix that is positive semi-definite, through its eigenvectors."""
+    lam, q = eigh(s, basis)
+    scale = [max(v, 1e-30) ** power for v in lam]
+    return [[sum(qi[k] * scale[k] * qj[k] for k in range(len(lam))) for qj in q] for qi in q], q
+
+
+def _layers_split(problem):
+    """The hidden layers' weight matrices (without the bias column) as index tables, and every other weight."""
+    blocks, side = [], []
+    for i, (start, end, width) in enumerate(problem.slices):
+        rows = (end - start) // width
+        if i < len(problem.slices) - 1:
+            blocks.append([rows, width - 1, [start + r * width + c for r in range(rows) for c in range(width - 1)]])
+            side += [start + r * width + width - 1 for r in range(rows)]
+        else:
+            side += list(range(start, end))
+    return blocks, side
+
+
+def shampoo(problem, lr, eps=1e-4, every=10):
+    """Gupta et al. 2018: Adagrad for a matrix. L and R add up G G^T and G^T G; the step is L^(-1/4) G R^(-1/4).
+
+    The roots are refreshed every `every` steps, as is usual. Biases and the output layer use Adam, as in Muon. Without the
+    sums (L = G G^T, R = G^T G) the step would be exactly U V^T: Muon's step."""
+    blocks, side = _layers_split(problem)
+    others = adam(lr)
+    state = [{"L": [[eps * (i == j) for j in range(rows)] for i in range(rows)], "R": [[eps * (i == j) for j in range(cols)] for i in range(cols)],
+              "l": None, "r": None, "ql": None, "qr": None} for rows, cols, _ in blocks]
+    t = 0
+
+    def step(g):
+        nonlocal t
+        move = [0.0] * len(g)
+        for k, v in zip(side, others([g[k] for k in side])):
+            move[k] = v
+        for (rows, cols, idx), st in zip(blocks, state):
+            grad = [[g[idx[r * cols + c]] for c in range(cols)] for r in range(rows)]
+            gg, tg = _mul(grad, _t(grad)), _mul(_t(grad), grad)
+            st["L"] = [[a + b for a, b in zip(p, q)] for p, q in zip(st["L"], gg)]
+            st["R"] = [[a + b for a, b in zip(p, q)] for p, q in zip(st["R"], tg)]
+            if t % every == 0:
+                st["l"], st["ql"] = _root(st["L"], -0.25, st["ql"])
+                st["r"], st["qr"] = _root(st["R"], -0.25, st["qr"])
+            o = _mul(st["l"], _mul(grad, st["r"]))
+            for r in range(rows):
+                for c in range(cols):
+                    move[idx[r * cols + c]] = -lr * o[r][c]
+        t += 1
+        return move
+
+    return step
+
+
 def muon(problem, lr, beta=0.95, gate=None):
     """Muon for the weights of the hidden layers, AdamW for the biases and the output layer, with one rate for both.
 
@@ -218,7 +291,19 @@ def muon(problem, lr, beta=0.95, gate=None):
 # ---- training ----
 
 
-def train(problem, run, step, batch, decay=0.0):
+SCHEDULES = ("constant", "warmup + cosine")
+
+
+def factor(schedule, progress):
+    """How much of the learning rate to use now. Warmup: up over the first 5% of the effort; then down to zero like a cosine."""
+    if schedule == "constant":
+        return 1.0
+    if progress < 0.05:
+        return (progress + 0.0025) / 0.0525
+    return 0.5 * (1 + math.cos(math.pi * min(1.0, (progress - 0.05) / 0.95)))
+
+
+def train(problem, run, step, batch, decay=0.0, schedule="constant"):
     """Walk through the points in random order, a batch at a time. One pass over all of them is an epoch."""
     x = first = problem.begin(run.seed)
     n = len(problem.points)
@@ -237,6 +322,9 @@ def train(problem, run, step, batch, decay=0.0):
             move = step(g)
         if decay:
             move = [a - decay * b for a, b in zip(move, x)]
+        if schedule != "constant":
+            f = factor(schedule, run.progress)
+            move = [f * a for a in move]
         x = [a + b for a, b in zip(x, move)]
         steps += 1
         if not math.isfinite(sum(x)) or max(map(abs, x)) > 1e6:
@@ -261,15 +349,44 @@ def _halves(problem, x, chosen, last):
 
 
 def measure(problem, run, x, first, move, note):
-    """The loss over all points, for the charts. The method neither sees nor pays for it."""
+    """The loss over all points, for the charts, and over the held-out points if there are any. The method neither sees
+    nor pays for it."""
     cost = problem.cost(x)
     run.offer(x, cost)
+    held = {"t": float(f"{problem.test_cost(x):.4g}")} if problem.test else {}
     run.frame(x, cost, note, force=True, u=move and problem.per_layer(move), d=float(f"{math.dist(x, first):.4g}"), h=float(f"{cost:.4g}"),
-              ok=round(problem.right(x), 3))
+              ok=round(problem.right(x), 3), **held)
+
+
+def train_schedule_free(problem, run, lr, beta=0.9, beta2=0.999, decay=0.0, batch=16):
+    """Defazio et al. 2024. Three points: z takes AdamW-like steps, x is the running average of z (the weights reported),
+    and the slope is measured at y, between the two. The average does the job of a falling learning rate."""
+    z = x = problem.begin(run.seed)
+    first, n, v, t = x, len(problem.points), [0.0] * len(x), 0
+    batch, order = min(batch, n), []
+    measure(problem, run, x, first, None, "the first random weights")
+    while True:
+        if len(order) < batch:
+            order = run.rng.sample(range(n), n)
+        chosen, order = order[:batch], order[batch:]
+        run.spend(batch)
+        y = [(1 - beta) * a + beta * b for a, b in zip(z, x)]
+        g, loss = problem.gradient(y, chosen)
+        t += 1
+        v = [beta2 * a + (1 - beta2) * d * d for a, d in zip(v, g)]
+        full2 = 1 - beta2**t
+        z = [a - lr * d / (math.sqrt(b / full2) + TINY) - lr * decay * c for a, d, b, c in zip(z, g, v, y)]
+        c = 1 / (t + 1)
+        old, x = x, [(1 - c) * a + c * b for a, b in zip(x, z)]
+        if not math.isfinite(sum(x)) or max(map(abs, x)) > 1e6:
+            return "the weights blew up: the learning rate is too high"
+        if run.due:
+            measure(problem, run, x, first, [b - a for a, b in zip(old, x)], f"step {t}, epoch {1 + (run.used - 1) // n}, loss on this batch {loss:.2g}")
 
 
 NETWORK = ("network",)
 BATCH = Param("batch", "Batch size", 16, 1, 128, log=True, integer=True)
+SCHEDULE = Param("schedule", "Rate schedule", "constant", choices=SCHEDULES)
 
 
 def _rate(default):
@@ -279,66 +396,86 @@ def _rate(default):
 
 
 @method("sgd", "SGD", "one rate for all", NETWORK, "A walker who feels the slope through a shaking hand and trusts every reading.",
-        (_rate(1.0), BATCH))
-def train_sgd(problem, run, rate=1.0, batch=16):
-    return train(problem, run, sgd(rate), batch)
+        (_rate(1.0), BATCH, SCHEDULE))
+def train_sgd(problem, run, rate=1.0, batch=16, schedule="constant"):
+    return train(problem, run, sgd(rate), batch, schedule=schedule)
 
 
 @method("momentum", "SGD with momentum", "one rate for all", NETWORK,
         "A heavy ball: the shaking cancels out, the common direction adds up.",
-        (_rate(0.3), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH))
-def train_momentum(problem, run, rate=0.3, beta=0.9, batch=16):
-    return train(problem, run, momentum(rate, beta), batch)
+        (_rate(0.3), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE))
+def train_momentum(problem, run, rate=0.3, beta=0.9, batch=16, schedule="constant"):
+    return train(problem, run, momentum(rate, beta), batch, schedule=schedule)
 
 
 @method("nesterov", "Nesterov momentum", "one rate for all", NETWORK,
         "The heavy ball with a look around the corner: it brakes before the bend, not after it.",
-        (_rate(0.3), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH))
-def train_nesterov(problem, run, rate=0.3, beta=0.9, batch=16):
-    return train(problem, run, nesterov(rate, beta), batch)
+        (_rate(0.3), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE))
+def train_nesterov(problem, run, rate=0.3, beta=0.9, batch=16, schedule="constant"):
+    return train(problem, run, nesterov(rate, beta), batch, schedule=schedule)
 
 
 @method("adagrad", "Adagrad", "a rate per weight", NETWORK,
         "Every weight has shoes that wear out: the more it has moved, the shorter its stride. It never gets new ones.",
-        (_rate(1.0), BATCH))
-def train_adagrad(problem, run, rate=1.0, batch=16):
-    return train(problem, run, adagrad(rate), batch)
+        (_rate(1.0), BATCH, SCHEDULE))
+def train_adagrad(problem, run, rate=1.0, batch=16, schedule="constant"):
+    return train(problem, run, adagrad(rate), batch, schedule=schedule)
 
 
 @method("rmsprop", "RMSprop", "a rate per weight", NETWORK,
         "Every weight has its own gears: quiet ones shift up, loud ones shift down, judged by the last few steps.",
-        (_rate(0.1), Param("memory", "Memory", 0.9, 0.5, 0.999), BATCH))
-def train_rmsprop(problem, run, rate=0.1, memory=0.9, batch=16):
-    return train(problem, run, rmsprop(rate, memory), batch)
+        (_rate(0.1), Param("memory", "Memory", 0.9, 0.5, 0.999), BATCH, SCHEDULE))
+def train_rmsprop(problem, run, rate=0.1, memory=0.9, batch=16, schedule="constant"):
+    return train(problem, run, rmsprop(rate, memory), batch, schedule=schedule)
 
 
 @method("adam", "Adam", "a rate per weight", NETWORK, "The heavy ball with its own gears for every weight.",
-        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH))
-def train_adam(problem, run, rate=0.1, beta=0.9, batch=16):
-    return train(problem, run, adam(rate, beta), batch)
+        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE))
+def train_adam(problem, run, rate=0.1, beta=0.9, batch=16, schedule="constant"):
+    return train(problem, run, adam(rate, beta), batch, schedule=schedule)
 
 
 @method("nadam", "NAdam", "a rate per weight", NETWORK, "Adam that already leans into the next step.",
-        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH))
-def train_nadam(problem, run, rate=0.1, beta=0.9, batch=16):
-    return train(problem, run, adam(rate, beta, ahead=True), batch)
+        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), BATCH, SCHEDULE))
+def train_nadam(problem, run, rate=0.1, beta=0.9, batch=16, schedule="constant"):
+    return train(problem, run, adam(rate, beta, ahead=True), batch, schedule=schedule)
 
 
 @method("adamw", "AdamW", "a rate per weight", NETWORK, "Adam on a rubber band: weights that nothing holds up slide back to zero.",
-        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), Param("decay", "Weight decay", 0.01, 0.0001, 1, log=True), BATCH))
-def train_adamw(problem, run, rate=0.1, beta=0.9, decay=0.01, batch=16):
-    return train(problem, run, adam(rate, beta), batch, rate * decay)
+        (_rate(0.1), Param("beta", "Momentum", 0.9, 0, 0.99), Param("decay", "Weight decay", 0.01, 0.0001, 1, log=True), BATCH, SCHEDULE))
+def train_adamw(problem, run, rate=0.1, beta=0.9, decay=0.01, batch=16, schedule="constant"):
+    return train(problem, run, adam(rate, beta), batch, rate * decay, schedule=schedule)
 
 
 @method("muon", "Muon", "whole matrices", NETWORK,
         "Each layer steps equally far in every direction its gradient points to: the quiet ones are turned up as loud as the strong.",
-        (_rate(0.1), Param("beta", "Momentum", 0.95, 0, 0.99), BATCH))
-def train_muon(problem, run, rate=0.1, beta=0.95, batch=16):
-    return train(problem, run, muon(problem, rate, beta), batch)
+        (_rate(0.1), Param("beta", "Momentum", 0.95, 0, 0.99), BATCH, SCHEDULE))
+def train_muon(problem, run, rate=0.1, beta=0.95, batch=16, schedule="constant"):
+    return train(problem, run, muon(problem, rate, beta), batch, schedule=schedule)
 
 
 @method("noise_muon", "Noise-gated Muon", "whole matrices", NETWORK,
         "Muon with a noise gate: directions louder than the measured noise take a full step, those buried in it only what they deserve.",
-        (_rate(0.3), Param("beta", "Momentum", 0.95, 0, 0.99), Param("gate", "Noise gate", 1.0, 0.1, 10, log=True), BATCH))
-def train_noise_muon(problem, run, rate=0.3, beta=0.95, gate=1.0, batch=16):
-    return train(problem, run, muon(problem, rate, beta, gate), batch)
+        (_rate(0.3), Param("beta", "Momentum", 0.95, 0, 0.99), Param("gate", "Noise gate", 1.0, 0.1, 10, log=True), BATCH, SCHEDULE))
+def train_noise_muon(problem, run, rate=0.3, beta=0.95, gate=1.0, batch=16, schedule="constant"):
+    return train(problem, run, muon(problem, rate, beta, gate), batch, schedule=schedule)
+
+
+@method("lion", "Lion", "a rate per weight", NETWORK, "Every weight steps exactly as far, only the sign of its mixed speed decides which way.",
+        (_rate(0.1), Param("decay", "Weight decay", 0.1, 0.001, 1, log=True), BATCH, SCHEDULE))
+def train_lion(problem, run, rate=0.1, decay=0.1, batch=16, schedule="constant"):
+    return train(problem, run, lion(rate), batch, rate * decay, schedule=schedule)
+
+
+@method("schedule_free", "Schedule-Free AdamW", "a rate per weight", NETWORK,
+        "AdamW that keeps the average of its own path: the average settles by itself, no falling rate needed.",
+        (_rate(1.0), BATCH))
+def train_free(problem, run, rate=1.0, batch=16):
+    return train_schedule_free(problem, run, rate, batch=batch)
+
+
+@method("shampoo", "Shampoo", "whole matrices", NETWORK,
+        "Adagrad for a whole layer: it remembers how the layer's slopes point, not just how large each one is.",
+        (_rate(0.3), BATCH, SCHEDULE))
+def train_shampoo(problem, run, rate=0.3, batch=16, schedule="constant"):
+    return train(problem, run, shampoo(problem, rate), batch, schedule=schedule)

@@ -21,7 +21,7 @@
 <main>
   <section class="tree" id="tree" aria-label="Family tree of optimizers" hidden>
     <div class="treehead"><h2>Where optimizers come from</h2><div id="treeintro"></div>
-      <div class="seg treeview" role="group" aria-label="View"><button id="viewtree" aria-pressed="true">Family tree</button><button id="viewtable" aria-pressed="false">Side by side</button></div></div>
+      <div class="seg treeview" role="group" aria-label="View"><button id="viewtree" aria-pressed="true">Family tree</button><button id="viewtable" aria-pressed="false">Side by side</button></div><button id="lecture" class="lecturebtn" aria-pressed="false">Lecture mode</button></div>
     <div class="treetable" id="treetable" hidden></div>
     <div class="treebody"><div class="map" id="treemap"></div><article class="node" id="node" aria-live="polite"></article></div>
   </section>
@@ -90,6 +90,8 @@
     <div class="code"><pre id="ink" aria-hidden="true"></pre><textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Python code of your method. Tab indents; press Escape first to leave the editor with Tab."></textarea></div>
     <button id="runcode" class="go">Run my method</button>
     <p id="codesays" role="status"></p>
+    <button id="checkbtn" class="go" hidden></button>
+    <div id="checkout" aria-live="polite"></div>
     <button id="trialbtn" hidden>Test it on all five problems</button>
     <div id="trialout" aria-live="polite"></div>
     <pre id="printed" hidden></pre>

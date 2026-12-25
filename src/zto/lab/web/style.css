@@ -92,16 +92,32 @@ body.playing main>*:not(.arena){display:none}
 .compare thead th{font-size:12px;font-weight:600;color:var(--soft);text-transform:uppercase;letter-spacing:.05em}.compare tbody th span{color:var(--soft);font-weight:400}
 .compare tbody tr{cursor:pointer}.compare tbody tr:hover,.compare tbody tr:focus{background:var(--plane);outline:none}.compare math{font-size:17px}
 .compare .change code{font:12.5px ui-monospace,Menlo,Consolas,monospace;padding:1px 5px;border-radius:3px;white-space:nowrap}
-.tok-old{background:color-mix(in oklab,var(--m0) 22%,transparent);border-radius:2px}.tok-new{background:color-mix(in oklab,var(--m1) 26%,transparent);border-radius:2px}
-mrow.old{background:color-mix(in oklab,var(--m0) 22%,transparent);border-radius:3px;padding:1px 3px;box-shadow:inset 0 -2px 0 var(--m0)}
+.tok-old{background:color-mix(in oklab,var(--m0) 22%,transparent);border-radius:2px;text-decoration:underline dashed var(--m0);text-underline-offset:3px}.tok-new{background:color-mix(in oklab,var(--m1) 26%,transparent);border-radius:2px;text-decoration:underline solid var(--m1);text-underline-offset:3px}
+mrow.old{background:color-mix(in oklab,var(--m0) 22%,transparent);border-radius:3px;padding:1px 3px;outline:1.5px dashed var(--m0);outline-offset:1px}
 .rule .was{opacity:.7}
-.key.old{background:color-mix(in oklab,var(--m0) 22%,transparent);box-shadow:inset 0 -2px 0 var(--m0);padding:1px 5px;border-radius:3px}.key.new{background:color-mix(in oklab,var(--m1) 26%,transparent);box-shadow:inset 0 -2px 0 var(--m1);padding:1px 5px;border-radius:3px}
+.key.old{background:color-mix(in oklab,var(--m0) 22%,transparent);outline:1.5px dashed var(--m0);padding:1px 5px;border-radius:3px}.key.new{background:color-mix(in oklab,var(--m1) 26%,transparent);box-shadow:inset 0 -2px 0 var(--m1);padding:1px 5px;border-radius:3px}
 .node .template{line-height:2}
-.sym-g{color:var(--m2)}.sym-m{color:var(--m3)}.sym-s{color:light-dark(#8c6f00,#d9bf55)}
-.sym.lit{background:color-mix(in oklab,var(--ink) 16%,transparent);border-radius:2px;outline:1px solid color-mix(in oklab,var(--ink) 40%,transparent)}
+.sym{cursor:default}.sym.lit{background:color-mix(in oklab,var(--ink) 18%,transparent);border-radius:2px;outline:1px solid color-mix(in oklab,var(--ink) 45%,transparent)}
 .pfp dt{display:flex;align-items:center}.pfp .dot{width:9px;height:9px}
-.bars{display:grid;gap:5px}.bars .small{margin:0}.bar{display:grid;grid-template-columns:minmax(90px,max-content) 1fr 70px;gap:10px;align-items:center;font-size:14px}
+.bars{display:grid;gap:5px}.bars .small{margin:0}.bar{display:grid;grid-template-columns:minmax(90px,max-content) 1fr minmax(70px,max-content);gap:10px;align-items:center;font-size:14px}
 .bar i{display:block;height:12px;background:var(--plane);border-radius:2px;overflow:hidden}.bar b{display:block;height:100%;border-radius:2px}.bar span:last-child{font-variant-numeric:tabular-nums;color:var(--soft)}
+/* teaching: the guess, myths, charts, the worked example, lecture mode, print */
+.guess{display:grid;gap:8px;padding:12px 14px;border:1px solid var(--ink);border-radius:4px}.guess p{margin:0}.guess .acts{margin:0}.guess .right{font-weight:600}.guess .wrong{font-weight:600}
+.guess .right::before{content:"✓ ";color:var(--m2)}.guess .wrong::before{content:"✗ ";color:var(--m1)}
+button.link{justify-self:start;min-height:0;padding:2px 0;border:0;background:none;color:var(--soft);text-decoration:underline;text-underline-offset:3px;font-size:14px}
+.myth{margin:4px 0 0;padding:10px 12px;border-left:3px solid var(--ink);background:var(--plane);border-radius:0 4px 4px 0;font-size:15px;line-height:1.45}
+.sweep{width:100%;max-width:560px;height:auto;font:11px "Hanken Grotesk",sans-serif;fill:var(--soft)}.sweep .grid{stroke:var(--rule)}.sweep .mark{stroke:var(--soft);stroke-dasharray:4 4}
+.specs{display:grid;gap:8px}.spec{display:grid;grid-template-columns:70px 1fr;gap:10px;align-items:end;font-size:14px}.spec i{display:flex;gap:6px;align-items:flex-end;height:70px;padding:4px;background:var(--plane);border-radius:4px}.spec b{flex:1;border-radius:2px 2px 0 0}
+.formulas{display:flex;flex-wrap:wrap;gap:6px 22px;padding:8px 12px;background:var(--plane);border-radius:4px}.formulas math{font-size:18px}
+.byhand{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}.byhand th,.byhand td{padding:6px 12px;border-bottom:1px solid var(--rule);text-align:right}.byhand th{color:var(--soft);font-weight:600}
+#checkout .verdict{margin:6px 0 0;font-weight:600}#checkout .right::before{content:"✓ ";color:var(--m2)}#checkout .wrong::before{content:"✗ ";color:var(--m1)}#checkout .small{color:var(--soft);font-size:13px}
+.treehead{position:relative}.lecturebtn{position:absolute;right:0;top:0}
+.tablehead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.scale{color:var(--soft);font-size:13px;margin:0}
+body.lecture>header,body.lecture #treeintro,body.lecture .treeview,body.lecture #treemap,body.lecture .treehead h2{display:none}
+body.lecture .lecturebtn{position:fixed;top:12px;right:16px;z-index:5;background:var(--bg)}body.lecture .treebody{grid-template-columns:minmax(0,1fr)}body.lecture .node{max-width:1100px;margin:0 auto;font-size:19px}body.lecture .node h3{font-size:40px}body.lecture .node .short{font-size:26px}
+body.lecture .rule .eq math{font-size:28px}body.lecture .rule .line{font-size:16px}body.lecture .fixes dd{font-size:21px}
+@media print{body *{visibility:hidden}#treetable,#treetable *{visibility:visible}#treetable{position:absolute;inset:0}#treetable .tablehead button{display:none}.compare{min-width:0;font-size:11px}.compare math{font-size:13px}}
 /* how the lab's methods work */
 .guide{display:grid;gap:10px;margin-top:8px;padding-top:18px;border-top:1px solid var(--rule)}.guide h2{margin:0}.guide .small{color:var(--soft);font-size:14px;margin:0}
 .gtabs{display:flex;flex-wrap:wrap;gap:6px}.gtabs button{display:flex;align-items:center;gap:8px;min-height:38px;padding:0 12px}.gtabs button[aria-selected=true]{border-color:var(--ink);box-shadow:inset 0 -3px 0 var(--c)}

@@ -461,12 +461,13 @@ def test_the_family_tree_holds_together():
             assert max(map(len, n["code"].split("\n"))) <= 64
 
 
-@pytest.mark.parametrize("key", ["gd", "sgd", "momentum", "nesterov", "adagrad", "rmsprop", "adam", "nadam", "adamw"])
+@pytest.mark.parametrize("key", ["gd", "sgd", "momentum", "nesterov", "adagrad", "rmsprop", "adam", "nadam", "adamw", "lion"])
 def test_the_code_in_the_tree_is_the_optimizer_itself(key):
     from zto.lab.lineage import NODES
     from zto.lab.own import build
     node = next(n for n in NODES if n["key"] == key)
-    mine = solve(load("moons"), build(node["code"]), budget=4000, seed=2)
+    method = build(node["code"])
+    mine = solve(load("moons"), method, budget=4000, seed=2, **{k: v for k, v in node.get("settings", {}).items() if k in {p.name for p in method.params}})
     theirs = solve(load("moons"), node["lab"], budget=4000, seed=2, **node.get("settings", {}))
     assert mine["cost"] == pytest.approx(theirs["cost"], rel=1e-9, abs=1e-12)
 
@@ -475,13 +476,42 @@ def test_the_recorded_trainings_match_the_tree():
     from zto.lab.lineage import NODES
     from zto.lab.player import WEB
     film = json.loads((WEB / "tree.json").read_text(encoding="utf-8"))
+    assert film["spectrum"]["adamw"][0] == film["spectrum"]["muon"][0] == 1.0
     for n in NODES:
         hill, runs = film["hills"][n["key"]], [film["runs"][f"{k}@{n['stage']}"] for k in (n["versus"], n["key"])]
         assert len(hill["grid"]) == hill["cells"] ** 2 and all(0 <= v <= 999 for v in hill["grid"])
         assert hill["share"] >= 0.8 and hill["weights"] == load(n["stage"]).dim
+        for k in (n["key"], n["versus"]):
+            band = film["bands"][f"{k}@{n['stage']}"]
+            low, mid, high = band["c"]
+            assert len(band["e"]) == len(low) == len(mid) == len(high) == 40 and all(a <= b <= c for a, b, c in zip(low, mid, high))
         for path, run in zip(hill["paths"], runs):
             assert len(run["frames"]) >= 20 and len(path) == len(run["frames"])
             assert all(0 <= x <= 1 and 0 <= y <= 1 for x, y, _ in path)
+
+
+@pytest.mark.parametrize("key", ["momentum", "adamw", "lion"])
+def test_an_exercise_passes_with_the_answer_and_not_with_the_start(key):
+    from zto.lab.api import check
+    from zto.lab.lineage import NODES
+    node = next(n for n in NODES if n["key"] == key)
+    start = next(n for n in NODES if n["key"] == node["exercise"])["code"]
+    assert check(node["code"], key)["same"] and not check(start, key)["same"]
+    answer = json.loads(handle(json.dumps({"op": "check", "source": node["code"], "key": key})))["ok"]
+    assert answer["same"] and len(answer["rows"]) == 4
+
+
+def test_new_optimizers_schedules_and_held_out_points():
+    from zto.lab.methods.optimizers import factor
+    assert factor("constant", 0.7) == 1.0 and factor("warmup + cosine", 0.0) < 0.1 and factor("warmup + cosine", 1.0) == pytest.approx(0.0, abs=1e-12)
+    assert max(factor("warmup + cosine", p / 100) for p in range(101)) == pytest.approx(1.0, abs=0.01)
+    few = load("few")
+    assert len(few.points) == 30 and len(few.test) == 200 and from_spec(few.spec()).test == few.test
+    for key in ("lion", "schedule_free", "shampoo"):
+        run = solve(load("moons"), key, budget=3000, seed=1)
+        assert run["cost"] < 0.5 and any("t" in f for f in run["frames"]), key
+    plain, falling = (solve(load("spiral"), "adam", budget=3000, seed=0, schedule=s) for s in ("constant", "warmup + cosine"))
+    assert plain["cost"] != falling["cost"]
 
 
 def test_simplified_muon_learns_and_layers_round_trip():

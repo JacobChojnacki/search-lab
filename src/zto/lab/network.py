@@ -39,7 +39,7 @@ class Network(Problem):
     best_method = "adam"
     draws_best = False  # a frame holds all weights already
 
-    def __init__(self, points, hidden=(8, 8), activation="tanh", scale=None, title="Your points", hint=""):
+    def __init__(self, points, hidden=(8, 8), activation="tanh", scale=None, title="Your points", hint="", test=None):
         self.points = [[float(x), float(y), int(bool(label))] for x, y, label in points]
         if not 4 <= len(self.points) <= 600 or len({p[2] for p in self.points}) < 2:
             raise ValueError("training needs between 4 and 600 points, and some of each kind")
@@ -57,6 +57,9 @@ class Network(Problem):
         self.sizes = [2, *self.hidden, 1]
         self.inputs = [[x * self.scale[0], y * self.scale[1], 1.0] for x, y, _ in self.points]
         self.labels = [p[2] for p in self.points]
+        # points the training never sees, drawn the same way: the loss on them says how well the network generalises
+        self.test = [[float(x), float(y), int(bool(label))] for x, y, label in test] if test else None
+        self.test_inputs = [[x * self.scale[0], y * self.scale[1], 1.0] for x, y, _ in self.test or []]
         self.slices, at = [], 0  # where the weights of each layer sit in the long list
         for n, m in zip(self.sizes, self.sizes[1:]):
             self.slices.append((at, at + (n + 1) * m, n + 1))
@@ -84,6 +87,15 @@ class Network(Problem):
         except (OverflowError, ValueError):
             return 1e12
         return total / len(self.labels) if math.isfinite(total) else 1e12
+
+    def test_cost(self, x):
+        """The average loss on the held-out points."""
+        layers = self._layers(x)
+        try:
+            total = sum(_surprise(self._forward(layers, p)[1], t) for p, (_, _, t) in zip(self.test_inputs, self.test))
+        except (OverflowError, ValueError):
+            return 1e12
+        return total / len(self.test) if math.isfinite(total) else 1e12
 
     def gradient(self, x, batch):
         """Backpropagation, averaged over the points in `batch`. Returns the slope and the loss on those points."""
@@ -159,7 +171,7 @@ class Network(Problem):
 
     def spec(self):
         return {"kind": self.kind, "title": self.title, "hint": self.hint, "points": self.points, "hidden": self.hidden,
-                "activation": self.activation, "scale": self.scale}
+                "activation": self.activation, "scale": self.scale, **({"test": self.test} if self.test else {})}
 
     def describe(self):
         return {**super().describe(), "title": self.title, "hint": self.hint, "points": self.points, "sizes": self.sizes,
@@ -173,28 +185,31 @@ def _place(points):
     return [[round(x, 3), round(y, 3), label] for x, y, label in points]
 
 
-def spiral(n=160, seed=1, turns=1.15, noise=0.025, **more) -> Network:
+def spiral(n=160, seed=1, turns=1.15, noise=0.025, test=True, **more) -> Network:
     rng, points = random.Random(seed), []
     for k in range(n):
         label, r = k % 2, 0.12 + 0.83 * (k // 2) / (n // 2 - 1)
         a = 2 * math.pi * turns * r + math.pi * label
         points.append((r * math.cos(a) + rng.gauss(0, noise), r * math.sin(a) + rng.gauss(0, noise), label))
-    return Network(_place(points), **{"title": "Spiral", "hint": "Two arms wound around each other: the sheet has to twist.", **more})
+    held = spiral(n=max(n, 200), seed=seed + 100, turns=turns, noise=noise, test=False, **more).points if test else None
+    return Network(_place(points), **{"title": "Spiral", "hint": "Two arms wound around each other: the sheet has to twist.", **more, "test": held})
 
 
-def moons(n=140, seed=2, noise=0.07, **more) -> Network:
+def moons(n=140, seed=2, noise=0.07, test=True, **more) -> Network:
     rng, points = random.Random(seed), []
     for k in range(n):
         label, a = k % 2, math.pi * (k // 2) / (n // 2 - 1)
         x, y = (math.cos(a) - 0.5, math.sin(a) - 0.25) if label else (0.5 - math.cos(a), 0.25 - math.sin(a))
         points.append((0.62 * x + rng.gauss(0, noise), 0.9 * y + rng.gauss(0, noise), label))
-    return Network(_place(points), **{"title": "Two moons", "hint": "Two arcs that reach into each other.", **more})
+    held = moons(n=max(n, 200), seed=seed + 100, noise=noise, test=False, **more).points if test else None
+    return Network(_place(points), **{"title": "Two moons", "hint": "Two arcs that reach into each other.", **more, "test": held})
 
 
-def island(n=140, seed=3, noise=0.06, **more) -> Network:
+def island(n=140, seed=3, noise=0.06, test=True, **more) -> Network:
     rng, points = random.Random(seed), []
     for k in range(n):
         label, a = k % 2, rng.uniform(0, 2 * math.pi)
         r = 0.32 * math.sqrt(rng.random()) if label else 0.78
         points.append((r * math.cos(a) + rng.gauss(0, noise), r * math.sin(a) + rng.gauss(0, noise), label))
-    return Network(_place(points), **{"title": "Island", "hint": "One group inside the other: a hill in the middle.", **more})
+    held = island(n=max(n, 200), seed=seed + 100, noise=noise, test=False, **more).points if test else None
+    return Network(_place(points), **{"title": "Island", "hint": "One group inside the other: a hill in the middle.", **more, "test": held})

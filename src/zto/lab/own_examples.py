@@ -336,6 +336,42 @@ ADAMW = _ADAM_START.format(extra=", decay=0.01", doc="AdamW: Adam, and every wei
              for wi, di, Si in zip(w, d, S)]
 '''
 
+LION = '''def search(world, rate=0.1, b1=0.9, b2=0.99, decay=0.1):
+    \"\"\"Lion: only the sign of a mixed speed decides.\"\"\"
+    w = world.start
+    S = [1.0] * world.dim       # each weight steps exactly rate
+    m = [0.0] * world.dim       # speed
+    while True:
+        g = world.slope(w)
+        u = [b1 * mi + (1 - b1) * gi for mi, gi in zip(m, g)]
+        m = [b2 * mi + (1 - b2) * gi for mi, gi in zip(m, g)]
+        d = [(ui > 0) - (ui < 0) for ui in u]
+        w = [wi + (-rate * di / Si - rate * decay * wi)
+             for wi, di, Si in zip(w, d, S)]
+'''
+
+SCHEDULE_FREE = '''from math import sqrt
+
+def search(world, rate=1.0, b1=0.9, b2=0.999):
+    \"\"\"Schedule-Free AdamW: keep the average of the path.\"\"\"
+    w = world.start             # the average: weights to keep
+    z = w[:]                    # where the AdamW-like steps go
+    s = [0.0] * world.dim       # size memory: squared slopes
+    t = 0
+    while True:
+        t += 1
+        y = [(1 - b1) * zi + b1 * wi for zi, wi in zip(z, w)]
+        g = world.slope(y)
+        s = [b2 * si + (1 - b2) * gi * gi
+             for si, gi in zip(s, g)]
+        down = 1 - b2 ** t
+        d = g
+        S = [sqrt(si / down) + 1e-8 for si in s]
+        z = [zi - rate * di / Si for zi, di, Si in zip(z, d, S)]
+        c = 1 / (t + 1)
+        w = [(1 - c) * wi + c * zi for wi, zi in zip(w, z)]
+'''
+
 MUON = '''from math import sqrt
 
 def search(world, rate=0.1, beta=0.95):

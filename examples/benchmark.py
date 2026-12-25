@@ -60,6 +60,28 @@ def on_trial(job):
     return key, name, run["solvedAt"]
 
 
+SWEEP = (1 / 30, 1 / 10, 1 / 3, 1, 3, 10, 30)  # times the default rate
+SWEPT = ["spiral", "squeezed"]
+
+
+def on_sweep(job):
+    """One optimizer of the tree at one learning rate: did it learn, and where did the loss end?"""
+    key, name, k, seed = job
+    node = next(n for n in NODES if n["key"] == key)
+    rate = next(p.default for m in methods_for("network") if m.key == node["lab"] for p in m.params if p.name == "rate")
+    run = solve(load(name), node["lab"], seed=seed, **{**node.get("settings", {}), "rate": rate * SWEEP[k]})
+    return key, name, k, rate * SWEEP[k], float(run["solved"]), min(run["cost"] if run["cost"] is not None else 1e3, 1e3)
+
+
+def on_test(job):
+    """Few noisy points: the loss on the training points and on held-out ones, at the end."""
+    key, seed = job
+    node = next(n for n in NODES if n["key"] == key)
+    run = solve(load("few"), node["lab"], seed=seed, **node.get("settings", {}))
+    last = [f for f in run["frames"] if "t" in f][-1]
+    return key, last["c"], last["t"]
+
+
 def on_dimension(job):
     dim, key, seed = job
     rng = random.Random(seed)
@@ -103,6 +125,19 @@ def main():
             table.setdefault(key, {}).setdefault(name, []).append(at)
         result.setdefault("trial", {}).update({k: {n: [sum(a is not None for a in v), statistics.median(a or 30_000 for a in v)]
                                                    for n, v in row.items()} for k, row in table.items()})
+        jobs = [(n["key"], name, k, s) for n in NODES for name in SWEPT for k in range(len(SWEEP)) for s in range(5)
+                if n["key"] not in result.get("sweep", {})]
+        table = {}
+        for key, name, k, rate, solved, cost in pool.imap_unordered(on_sweep, jobs, 1):
+            table.setdefault(key, {}).setdefault(name, {}).setdefault(k, [rate, []])[1].append((solved, cost))
+        result.setdefault("sweep", {}).update({key: {name: [[float(f"{rate:.3g}"), statistics.mean(a for a, _ in v), float(f"{statistics.median(c for _, c in v):.3g}")]
+                                                         for _, (rate, v) in sorted(row.items())] for name, row in rows.items()} for key, rows in table.items()})
+        jobs = [(n["key"], s) for n in NODES for s in range(SEEDS) if n["key"] not in result.get("test", {})]
+        table = {}
+        for key, train, test in pool.imap_unordered(on_test, jobs, 1):
+            table.setdefault(key, []).append((train, test))
+        result.setdefault("test", {}).update({k: {"few": [float(f"{statistics.median(a for a, _ in v):.3g}"), float(f"{statistics.median(b for _, b in v):.3g}")]}
+                                              for k, v in table.items()})
         dims, keys = [2, 4, 8, 16, 32, 64], ["momentum", "cma_es", "hill_climb", "random"]
         table = {}
         for dim, key, at in pool.imap_unordered(on_dimension, [(d, k, s) for d in dims for k in keys for s in range(5)
@@ -116,7 +151,7 @@ def main():
         if section != "seeds":
             print("\n" + section)
             for key, row in rows.items():
-                cells = (f"{v[0]:.2f}/{v[1]:.0f}" if isinstance(v, list) else str(v) for v in row.values())
+                cells = (f"{v[0]:.2f}/{v[1]:.0f}" if isinstance(v, list) and len(v) == 2 and not isinstance(v[0], list) else str(v)[:12] for v in row.values())
                 print(f"  {key:16}", "  ".join(f"{c:>12}" for c in cells))
 
 

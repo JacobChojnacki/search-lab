@@ -1,7 +1,7 @@
 "use strict";
 /* The family tree of optimizers: who came from whom, what each one changed, and what our own runs say about it. */
 const Tree = (() => {
-  const T = { on: false, open, close, layout, tick: now => tick(now), ruleBox: (rows, label) => ruleBox(rows, label), node: k => by(k), goto: k => { picked = k; location.hash = "#optimizers"; } };
+  const T = { on: false, open: k => open(k), close, layout, tick: now => tick(now), ruleBox: (rows, label) => ruleBox(rows, label), node: k => by(k), goto: k => { picked = k; location.hash = "#optimizers"; } };
   let picked = "gd", built = false;
   const nodes = () => catalog.lineage.nodes, by = k => nodes().find(n => n.key === k);
   const kids = n => nodes().filter(c => c.parents.includes(n.key));
@@ -13,6 +13,11 @@ const Tree = (() => {
   function evidence(n) {
     const v = by(n.versus), at = n.stage, a = bench?.network?.[v.lab]?.[at], b = bench?.network?.[n.lab]?.[at];
     const pair = [v, n], out = { pair, problem: at, title: "", rows: [], text: "" };
+    const tv = bench?.test?.[v.key]?.[at], tn = bench?.test?.[n.key]?.[at];
+    if (tv && tn) { // few noisy points: what counts is the loss on points the training never saw
+      const top = Math.max(tv[1], tn[1]); out.title = "Loss on held-out points at the end, middle of 20 runs (shorter is better)";
+      out.rows = [[v, tv], [n, tn]].map(([who, r]) => ({ who, frac: r[1] / top, label: `${r[1]} (training: ${r[0]})` })); return out;
+    }
     if (a && b && !v.settings && !n.settings) {
       if (Math.abs(b[0] - a[0]) >= .15 || !(a[0] >= .9 && b[0] >= .9 && Math.abs(Math.log(a[1] / b[1])) > Math.log(1.3))) {
         out.title = "Runs out of 20 that learned it (loss below 0.1)";
@@ -36,6 +41,7 @@ const Tree = (() => {
   function watching(n) { // one honest sentence about the animation, from the recorded runs themselves
     const v = by(n.versus), R = [film?.runs?.[`${v.key}@${n.stage}`], film?.runs?.[`${n.key}@${n.stage}`]];
     if (!R[0] || !R[1]) return "";
+    if (HELD.has(n.stage)) { const end = r => [...r.frames].reverse().find(f => f.t != null); const a = end(R[0]), b = end(R[1]); return `In this run, on the training points ${n.title} ends at ${+b.c.toPrecision(2)} and ${v.title} at ${+a.c.toPrecision(2)}; on the held-out points ${n.title} ends at ${+b.t.toPrecision(2)} and ${v.title} at ${+a.t.toPrecision(2)}.`; }
     const when = r => r.frames.find(f => f.c < .1)?.e, end = r => r.frames.at(-1).c, t = R.map(when), say = c => c >= 100 ? "far too high" : +c.toPrecision(2);
     if (t[0] && t[1]) return `In this run both get below loss 0.1: ${n.title} after ${num(t[1])} examples, ${v.title} after ${num(t[0])}.`;
     if (t[1]) return `In this run ${n.title} gets below loss 0.1 after ${num(t[1])} examples; ${v.title} does not (it ends at ${say(end(R[0]))}).`;
@@ -44,7 +50,9 @@ const Tree = (() => {
   }
 
   /* ---- the two trainings, rolling down the real loss of the network ---- */
-  let film = null, loading = null, show = null, clock = 0, last = 0, held = false, drawn = "", turned = false;
+  let film = null, loading = null, show = null, clock = 0, last = 0, held = false, drawn = "", turned = false, guess = null, asking = false;
+  const guessed = {}; // key: the answer given, so a card asks only once
+  const HELD = new Set(["few"]); // problems where the loss on held-out points is the point of the story
   const SPAN = 8, REST = 2; // seconds of training, then a pause on the result
   const V = { az: -.5, tilt: .9, zoom: 1, sway: 0 };
   async function reel() { if (film || loading) return loading; loading = fetch("tree.json").then(r => r.json()).then(d => film = d).catch(() => null); return loading; }
@@ -56,7 +64,8 @@ const Tree = (() => {
     if (!H || !a || !b) return;
     const P = { cells: H.cells, grid: H.grid, bounds: [0, 1], optima: [] }, S = GL.ready() ? GL.kit.terrain(P) : null;
     if (S) Object.assign(S, { kind: "tree", top: 2.7, view: V, cast: new THREE.Group() }), S.scene.add(S.cast);
-    show = { P, H, S, runs: [a, b], top: Math.max(a.frames.at(-1).e, b.frames.at(-1).e) };
+    show = { P, H, S, held: HELD.has(n.stage), runs: [a, b], top: Math.max(a.frames.at(-1).e, b.frames.at(-1).e), bands: [film.bands?.[`${n.versus}@${n.stage}`], film.bands?.[`${n.key}@${n.stage}`]] };
+    guess = guessed[n.key] || null; asking = !guess; if (asking) $("reel")?.before(ask(n));
   }
   const reached = u => Math.exp(u * Math.log(show.top / 50)) * 50; // examples seen at playback point u: slow at first, as in the lab
   const at = (R, e) => { let k = 0; while (k + 1 < R.frames.length && R.frames[k + 1].e <= e) k++; return k; };
@@ -79,7 +88,7 @@ const Tree = (() => {
   }
   function tick(now) {
     const dt = Math.min(.1, (now - last) / 1000); last = now; if (!show || document.hidden || !$("hill")) return;
-    if (!held) clock = calm ? SPAN : (clock + dt) % (SPAN + REST);
+    if (!held && !asking) { const was = clock; clock = calm ? SPAN : (clock + dt) % (SPAN + REST); if (was < SPAN && clock >= SPAN || calm && guess && !guess.told) reveal(); }
     if (!turned && !calm) V.sway = .35 * Math.sin(now / 4200);
     const e = reached(Math.min(1, clock / SPAN)), ks = show.runs.map(R => at(R, e)), key = ks.join() + C.dark;
     const cv = $("hill"), [g, w, h] = fit(cv, innerWidth < 640 ? .85 : .72, !!show.S);
@@ -88,14 +97,46 @@ const Tree = (() => {
     show.runs.forEach((R, i) => { const f = R.frames[ks[i]]; $(`now${i}`).textContent = `loss ${f.c >= 100 ? "far too high" : f.c < 1e-4 ? "below 0.0001" : +f.c.toPrecision(2)}${f.ok != null ? `, ${Math.round(100 * f.ok)}% right` : ""}`; });
     curve(e, ks); $("reelclock").textContent = `${num(e)} examples seen`;
   }
-  function curve(e, ks) { // loss of both against examples seen, both axes logarithmic
-    const cv = $("reelcurve"), [g, w, h] = fit(cv, .26), lo = 1e-4, hi = 1, x0 = 50, pad = 4;
+  function curve(e, ks) { // loss of both against examples seen, both axes logarithmic; shaded: the middle half of 20 runs
+    const cv = $("reelcurve"), [g, w, h] = fit(cv, .3), lo = 1e-4, hi = 2, x0 = 50, pad = 4;
     const X = v => pad + Math.log(Math.max(x0, v) / x0) / Math.log(show.top / x0) * (w - 2 * pad), Y = v => pad + Math.log(hi / Math.min(hi, Math.max(lo, v))) / Math.log(hi / lo) * (h - 2 * pad);
     g.fillStyle = C.plane; g.fillRect(0, 0, w, h); g.strokeStyle = C.rule; g.lineWidth = 1;
-    for (const v of [1e-1, 1e-2, 1e-3]) { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(w, Y(v)); g.stroke(); }
+    for (const v of [1, 1e-1, 1e-2, 1e-3]) { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(w, Y(v)); g.stroke(); }
     g.fillStyle = C.soft; g.font = '12px "Hanken Grotesk",sans-serif'; g.fillText("loss 0.1", 6, Y(.1) - 4);
-    show.runs.forEach((R, i) => line(g, R.frames.slice(0, ks[i] + 1).map(f => [X(f.e), Y(f.c)]), C.m[i], 2.5));
+    show.bands.forEach((B, i) => { // the band of 20 runs, drawn behind
+      if (!B) return; const keep = B.e.map((v, k) => k).filter(k => B.e[k] <= show.top);
+      g.beginPath(); keep.forEach((k, j) => j ? g.lineTo(X(B.e[k]), Y(B.c[0][k])) : g.moveTo(X(B.e[k]), Y(B.c[0][k]))); [...keep].reverse().forEach(k => g.lineTo(X(B.e[k]), Y(B.c[2][k]))); g.closePath();
+      g.fillStyle = alpha(C.m[i], .18); g.fill();
+    });
+    show.runs.forEach((R, i) => {
+      const upto = R.frames.slice(0, ks[i] + 1);
+      if (show.held && upto.every(f => f.t != null)) { g.setLineDash([5, 4]); line(g, upto.map(f => [X(f.e), Y(f.t)]), C.m[i], 2); g.setLineDash([]); }
+      line(g, upto.map(f => [X(f.e), Y(f.c)]), C.m[i], 2.5);
+    });
     line(g, [[X(e), 0], [X(e), h]], C.ink, 1);
+  }
+  function ask(n) { // before the animation: a guess, then the run tells (predict, observe, explain)
+    const v = by(n.versus), heldOut = HELD.has(n.stage);
+    const q = heldOut ? "Before you watch: which one ends with the lower loss on the held-out points?" : "Before you watch: which one gets below loss 0.1 first?";
+    const box = el("div", { className: "guess", id: "guess" }, el("p", { textContent: q }));
+    const choose = who => { guessed[n.key] = guess = { who, told: false, n }; asking = false; clock = 0; box.replaceChildren(el("p", { className: "small", textContent: `Your guess: ${who}. Watch.` })); };
+    box.append(el("div", { className: "acts" }, ...[v.title, n.title, heldOut ? "About the same" : "Neither, in this run"].map((t, i) => el("button", { textContent: t, className: i === 1 ? "" : "", onclick: () => choose(t) }))),
+      el("button", { className: "link", textContent: "Just play", onclick: () => { guessed[n.key] = guess = { who: null, told: true, n }; asking = false; box.replaceChildren(el("p", { className: "small", textContent: watching(n) })); } }));
+    return box;
+  }
+  function truth(n) { // what the recorded run says, in the words of the guess
+    const v = by(n.versus), R = [film.runs[`${v.key}@${n.stage}`], film.runs[`${n.key}@${n.stage}`]];
+    if (HELD.has(n.stage)) {
+      const end = r => [...r.frames].reverse().find(f => f.t != null).t, a = end(R[0]), b = end(R[1]);
+      return Math.abs(a - b) < .1 * Math.max(a, b) ? "About the same" : a < b ? v.title : n.title;
+    }
+    const when = r => r.frames.find(f => f.c < .1)?.e ?? Infinity, a = when(R[0]), b = when(R[1]);
+    return a === Infinity && b === Infinity ? "Neither, in this run" : a <= b ? v.title : n.title;
+  }
+  function reveal() {
+    const box = $("guess"); if (!guess || guess.told || !box || !show) return; guess.told = true;
+    const right = truth(guess.n), ok = right === guess.who;
+    box.replaceChildren(el("p", { className: ok ? "right" : "wrong", textContent: `${ok ? "Right" : "Not this time"}: ${right === "About the same" || right.startsWith("Neither") ? right.toLowerCase() : right}. ${watching(guess.n)}` }));
   }
   function hands(cv) { // drag turns the hill, a click without dragging pauses
     let from = null;
@@ -134,8 +175,16 @@ const Tree = (() => {
       el("div", { className: "templ" }, el("span", { className: "small", textContent: "Then they all take the same step:" }), math(L.template)),
       el("details", { className: "words" }, el("summary", { textContent: "The words used here" }),
         el("dl", {}, ...L.glossary.flatMap(([sym, word, meaning]) => [el("dt", {}, math(sym), ` ${word}`), el("dd", { textContent: meaning })]))),
+      el("p", { className: "scale", textContent: "A word on scale: these networks have 33 to 337 weights. Optimizers such as AdamW and Muon were made for models with millions or billions, where the differences can be larger or smaller than here." }),
       el("p", { className: "small", textContent: "Click an optimizer to watch it train next to the one it improved on." }));
     $("viewtree").onclick = () => view(false); $("viewtable").onclick = () => view(true);
+    $("lecture").onclick = () => lecture(!document.body.classList.contains("lecture"));
+    addEventListener("keydown", ev => { // in lecture mode the arrows walk the tree in the order it grew
+      if (!T.on || !document.body.classList.contains("lecture") || ev.target.closest?.("input,textarea,select")) return;
+      const order = nodes().slice().sort((a, b) => a.year - b.year), k = order.findIndex(n => n.key === picked);
+      if (ev.key === "ArrowRight" && k < order.length - 1) pick(order[k + 1].key); else if (ev.key === "ArrowLeft" && k > 0) pick(order[k - 1].key); else if (ev.key === "Escape") lecture(false); else return;
+      ev.preventDefault();
+    });
     built = true;
   }
   function layout() {
@@ -198,6 +247,51 @@ const Tree = (() => {
   /* ---- the card for one optimizer ---- */
   const section = (title, ...kids) => el("section", {}, el("h4", { textContent: title }), ...kids);
   const dot = i => el("i", { className: "dot", style: `background:var(--m${i})` });
+  /* ---- the learning rate: final loss against the rate, five runs each ----*/
+  function sweep(n) {
+    const v = by(n.versus), at = ["spiral", "squeezed"].includes(n.stage) ? n.stage : "spiral", rows = [v, n].map(o => bench?.sweep?.[o.key]?.[at]);
+    if (!rows[0] || !rows[1]) return [];
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), W = 520, H = 190, pad = [44, 12, 14, 30];
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "sweep"); svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", `Final loss against the learning rate for ${v.title} and ${n.title}`);
+    const lo = 1e-4, hi = 3, X = k => pad[0] + k / 6 * (W - pad[0] - pad[1]), Y = c => pad[2] + Math.log(hi / Math.min(hi, Math.max(lo, c))) / Math.log(hi / lo) * (H - pad[2] - pad[3]);
+    const add = (tag, at, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, val] of Object.entries(at)) e.setAttribute(k, val); if (text) e.textContent = text; svg.append(e); return e; };
+    for (const c of [1, 1e-1, 1e-2, 1e-3]) { add("line", { x1: pad[0], x2: W - pad[1], y1: Y(c), y2: Y(c), class: "grid" }); add("text", { x: pad[0] - 6, y: Y(c) + 4, "text-anchor": "end" }, c >= .1 ? String(c) : c.toExponential(0)); }
+    ["÷30", "÷10", "÷3", "default", "×3", "×10", "×30"].forEach((t, k) => add("text", { x: X(k), y: H - 10, "text-anchor": "middle" }, t));
+    add("line", { x1: X(3), x2: X(3), y1: pad[2], y2: H - pad[3], class: "mark" });
+    rows.forEach((row, i) => {
+      add("polyline", { points: row.map((r, k) => `${X(k)},${Y(r[2])}`).join(" "), fill: "none", stroke: `var(--m${i})`, "stroke-width": 2.5 });
+      row.forEach((r, k) => add("circle", { cx: X(k), cy: Y(r[2]), r: 3.5, fill: `var(--m${i})` }));
+    });
+    return [el("p", { className: "small", textContent: `Final loss on “${catalog.presets.network[at]}” at seven learning rates, middle of 5 runs (lower is better). A wide valley means the rate is easy to choose; the dashed line is the default.` }), svg];
+  }
+  function spectrumChart() {
+    const sp = film?.spectrum; if (!sp) return [];
+    const row = (name, i, vals) => el("div", { className: "spec" }, el("span", { textContent: name }), el("i", {}, ...vals.map(v => el("b", { style: `height:${Math.max(2, 100 * v)}%;background:var(--m${i})`, title: v.toFixed(2) }))));
+    return [el("p", { className: "small", textContent: "How long each direction of one hidden layer's step is, longest first (after 150 steps on “Deep and fading”). AdamW's step is one strong direction and little else; Muon's are all of similar length." }),
+      el("div", { className: "specs" }, row("AdamW", 0, sp.adamw), row("Muon", 1, sp.muon))];
+  }
+  function byHand(n) {
+    const B = n.byhand; if (!B) return [];
+    const head = el("tr", {}, ...B.cols.map(c => el("th", { textContent: c }))), body = el("tbody"); let shown = 0;
+    const rows = B.rows.map(r => el("tr", {}, ...B.cols.map(c => { const td = el("td", { textContent: c === "t" || c === "g" ? r[c] : "?" }); td.dataset.v = r[c]; return td; })));
+    body.append(...rows);
+    const next = el("button", { textContent: "Show the next row" });
+    next.onclick = () => { rows[shown].querySelectorAll("td").forEach(td => td.textContent = td.dataset.v); shown++; if (shown === rows.length) next.remove(); };
+    return [section("Work it out by hand",
+      el("p", { className: "small", textContent: `One weight, three slopes. Given: ${B.given}. Fill in each row, then check it.` }),
+      el("div", { className: "formulas" }, ...B.formula.map(f => math(f))),
+      el("div", { className: "scroll" }, el("table", { className: "byhand" }, el("thead", {}, head), body)), next)];
+  }
+  function exercise(n) {
+    if (!n.exercise) return [];
+    const from = by(n.exercise), hint = n.change ? `${n.change[0]}  →  ${n.change[1]}` : "";
+    return [section("Try it yourself",
+      el("p", { textContent: `Start from ${from.title}'s code and change it until it trains exactly like ${n.title}: the same loss after 64, 256, 1,024 and 4,000 examples, to nine digits.` }),
+      ...(hint ? [el("p", { className: "small" }, "Hint, the one change: ", el("code", { textContent: hint }))] : []),
+      el("div", { className: "acts" }, el("button", { className: "go", textContent: `Start: ${from.title} → ${n.title}`, onclick: () => startFrom(from.code, `Exercise: turn ${from.title} into ${n.title}. Change the code, then press “Check against ${n.title}”.`, n.key) })))];
+  }
+
   /* ---- the rule: equations beside the code, the change marked in both, symbols linked ---- */
   const SYM = { g: "g", gi: "g", m: "m", mi: "m", M: "m", s: "s", si: "s", d: "d", di: "d", D: "d", S: "S", Si: "S", w: "w", wi: "w", W: "w", G: "g" };
   const tokens = t => t.match(/\n|[ \t]+|\w+|[^\w\s]/g) || [];
@@ -262,36 +356,44 @@ const Tree = (() => {
     const hillcv = el("canvas", { id: "hill", ariaLabel: `${v.title} and ${n.title} rolling down the loss of the network` }); hands(hillcv);
     const out = cd ? cd.d.filter(r => r[0] === "-").length : 0, inn = cd ? cd.d.filter(r => r[0] === "+").length : 0;
     const swatch = (cls, text) => el("span", { className: `key ${cls}`, textContent: text });
+    const others = nodes().filter(o => o.key !== n.key).sort((p, q) => p.year - q.year);
+    const pickOther = el("select", { ariaLabel: "Compare with another optimizer" }, el("option", { value: "", textContent: "Compare with…" }), ...others.map(o => el("option", { value: o.key, textContent: o.title })));
+    pickOther.onchange = () => { if (pickOther.value) watch({ ...ev, pair: [by(pickOther.value), n] }); };
     box.replaceChildren(
       el("header", {},
         el("h3", { textContent: n.title }),
         el("p", { className: "meta", textContent: `${n.year} · ${n.who}` }),
         el("p", { className: "short", textContent: n.short }),
         ...(n.parents.length || kids(n).length ? [el("p", { className: "links" }, ...(n.parents.length ? ["Comes from ", ...n.parents.map(link)] : []), ...(kids(n).length ? [n.parents.length ? " · Led to " : "Led to ", ...kids(n).map(c => link(c.key))] : []))] : [])),
-      section(n.problem ? "What it fixes" : "What it does", el("dl", { className: "fixes pfp" },
-        ...(n.problem ? [el("dt", {}, dot(0), "Problem"), el("dd", { textContent: n.problem })] : []),
-        el("dt", {}, dot(1), "Fix"), el("dd", { className: "fix", textContent: n.fix }),
-        el("dt", {}, "Price"), el("dd", { textContent: n.price + (n.note ? ` ${n.note}` : "") }),
-        el("dt", {}, "Picture it"), el("dd", { className: "picture", textContent: n.picture }))),
-      section("The rule",
-        el("p", { className: "small template" }, "Every optimizer steps ", math(catalog.lineage.template), n.parents.length ? ". Marked in both columns:" : ". This one sets the direction and the scale."),
-        ...(n.parents.length ? [el("p", { className: "small template" }, swatch("old", "before"), " → ", swatch("new", `what ${n.title} does instead`))] : []),
-        rule(n),
-        el("p", { className: "small", textContent: "Point at a symbol to see it in both columns." })),
       section(`Watch them train on “${catalog.presets.network[n.stage]}”`,
         el("div", { id: "reel" },
           el("div", { className: "legend" }, who(v.title, 0), who(n.title, 1)),
           hillcv,
           el("canvas", { id: "reelcurve", ariaLabel: "Loss of both against examples seen" }),
-          el("p", { className: "small" }, el("span", { id: "reelclock" }), H ? `. Height = loss. A flat slice through all ${H.weights} weights, holding ${Math.round(100 * H.share)}% of their movement. ${GL.ready() ? "Drag to turn, click" : "Click"} to pause.` : "")),
-        ...(film ? [el("p", { className: "result", textContent: watching(n) })] : []),
+          el("p", { className: "small" }, el("span", { id: "reelclock" }), H ? `. Height = loss, on a flat slice through all ${H.weights} weights that holds ${Math.round(100 * H.share)}% of their movement. Curves: this run; shaded: the middle half of 20 runs${HELD.has(n.stage) ? "; dashed: loss on held-out points" : ""}. ${GL.ready() ? "Drag to turn, click" : "Click"} to pause.` : "")),
         ...bars(ev),
-        el("div", { className: "acts" }, el("button", { className: "go", textContent: "Open both in the lab", onclick: () => watch(ev) }))),
+        el("div", { className: "acts" }, el("button", { className: "go", textContent: "Open both in the lab", onclick: () => watch(ev) }), pickOther)),
+      section(n.problem ? "What it fixes" : "What it does", el("dl", { className: "fixes pfp" },
+        ...(n.problem ? [el("dt", {}, dot(0), "Problem"), el("dd", { textContent: n.problem })] : []),
+        el("dt", {}, dot(1), "Fix"), el("dd", { className: "fix", textContent: n.fix }),
+        el("dt", {}, "Price"), el("dd", { textContent: n.price + (n.note ? ` ${n.note}` : "") }),
+        el("dt", {}, "Picture it"), el("dd", { className: "picture", textContent: n.picture })),
+        ...(n.myth ? [el("p", { className: "myth", textContent: n.myth })] : [])),
+      section("The rule",
+        el("p", { className: "small template" }, "Every optimizer steps ", math(catalog.lineage.template), n.parents.length ? ". Marked in both columns:" : ". This one sets the direction and the scale."),
+        ...(n.parents.length ? [el("p", { className: "small template" }, swatch("old", "before"), " → ", swatch("new", `what ${n.title} does instead`))] : []),
+        rule(n),
+        el("p", { className: "small", textContent: "Point at a symbol to see it in both columns." }),
+        ...(n.key === "muon" || n.key === "shampoo" ? spectrumChart() : [])),
+      ...byHand(n),
+      ...exercise(n),
+      ...(bench?.sweep ? [section("How touchy is the learning rate?", ...sweep(n))] : []),
       el("details", { className: "more" }, el("summary", { textContent: cd ? `The whole code, and every line that differs from ${cd.o.title}` : "The whole code" }),
         ...(cd ? [el("p", { className: "small legend2" }, el("span", { className: "del key" }, `− ${out} line${out === 1 ? "" : "s"} of ${cd.o.title}`), el("span", { className: "add key" }, `+ ${inn} new line${inn === 1 ? "" : "s"}`))] : []),
         ...(n.code ? [codeBlock(cd ? cd.d : n.code.replace(/\n+$/, "").split("\n").map(t => [" ", t]))]
-          : [el("p", { className: "small", textContent: "Not in the editor: it needs the layer's singular values. Start from Muon instead and add the gate." })]),
+          : [el("p", { className: "small", textContent: "Not in the editor: it needs matrix roots or singular values. Start from Muon instead." })]),
         el("div", { className: "acts" }, el("button", { textContent: n.code ? "Start your own from this" : "Start your own from Muon", onclick: () => startFrom(full, `Started from ${n.code ? n.title : "Muon"}. Change a line, press Run, then test it on all five problems.`) }))));
+    if (T.on) history.replaceState(null, "", `#optimizers/${key}`);
     held = false; play(n);
     if (tapped && $("treemap").classList.contains("list")) box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   }
@@ -310,7 +412,13 @@ const Tree = (() => {
       body.append(tr);
     }
     t.append(body);
-    $("treetable").replaceChildren(el("p", { className: "small", textContent: "Read down a column to see one question answered eleven ways. Click a row for its card." }), el("div", { className: "scroll" }, t));
+    $("treetable").replaceChildren(el("div", { className: "tablehead" }, el("p", { className: "small", textContent: `Read down a column to see one question answered ${nodes().length} ways. Click a row for its card.` }), el("button", { textContent: "Print this table", onclick: () => print() })), el("div", { className: "scroll" }, t));
+  }
+  function lecture(on) {
+    document.body.classList.toggle("lecture", on); $("lecture").ariaPressed = String(on); $("lecture").textContent = on ? "← → next card · Esc to leave" : "Lecture mode";
+    if (on) { view(false); document.documentElement.requestFullscreen?.().catch(() => {}); $("node").scrollIntoView({ block: "start" }); }
+    else if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    layout(); drawn = "";
   }
   function view(asTable) {
     $("treetable").hidden = !asTable; document.querySelector(".treebody").hidden = asTable;
@@ -318,7 +426,8 @@ const Tree = (() => {
     if (asTable) table(); else layout();
   }
 
-  function open() {
+  function open(key) {
+    if (key && catalog?.lineage?.nodes.some(n => n.key === key)) picked = key;
     if (!catalog?.lineage) return;
     Game.close(); T.on = true; document.body.classList.add("reading"); $("tree").hidden = false;
     document.querySelectorAll("#tabs a").forEach(a => a.id === "treetab" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
