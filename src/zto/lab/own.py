@@ -271,20 +271,60 @@ def _say(x) -> str:
 # ---- running code that may be wrong ----
 
 
+class _Enough(BaseException):
+    pass
+
+
+def _every_turn() -> bool:
+    """Does this Python report a line on every turn of `while True: pass`? Python 3.10 does not, so there the clock has
+    to be checked on single instructions. The probe itself is stopped by counting instructions."""
+    seen, probe = {"line": 0, "opcode": 0}, "<probe>"
+
+    def count(frame, event, arg):
+        if frame.f_code.co_filename != probe:
+            return None
+        frame.f_trace_opcodes = True
+        if event in seen:
+            seen[event] += 1
+            if seen["opcode"] > 200:
+                raise _Enough
+        return count
+
+    before = sys.gettrace()
+    sys.settrace(count)
+    try:
+        exec(compile("while True: pass", probe, "exec"), {})
+    except _Enough:
+        pass
+    finally:
+        sys.settrace(before)
+    return seen["line"] >= 20
+
+
 class _Watch:
     """Stops code that runs too long, even `while True: pass`, by checking the clock on each of its lines."""
 
+    lines = _every_turn()
+
     def __init__(self, seconds):
-        self.end = time.monotonic() + seconds
+        self.end, self.ticks = time.monotonic() + seconds, 0
 
     def _line(self, frame, event, arg):
-        if time.monotonic() > self.end:
+        self.ticks += 1
+        if (self.lines or self.ticks % 512 == 0) and time.monotonic() > self.end:
             raise OutOfTime
+        return self._line
+
+    def _enter_frame(self, frame, event, arg):
+        if frame.f_code.co_filename != NAME:
+            return None
+        if not self.lines:
+            frame.f_trace_opcodes = True
         return self._line
 
     def __enter__(self):
         self.before = sys.gettrace()
-        sys.settrace(lambda frame, event, arg: self._line if frame.f_code.co_filename == NAME else None)
+        sys.settrace(self._enter_frame)
         return self
 
     def __exit__(self, *_):
