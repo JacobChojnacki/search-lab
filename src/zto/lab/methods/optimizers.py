@@ -126,6 +126,17 @@ def _mul(a, b):
     return [[sum(map(mul, row, col)) for col in cols] for row in a]
 
 
+def _gram(a, b=None):
+    """a b^T when the result is symmetric (b = a, or b = a^T a's own square): half the products, the same numbers, because
+    each entry multiplies the same pairs in the same order either way round."""
+    rows, cols = a, b if b is not None else a
+    out = [[0.0] * len(rows) for _ in rows]
+    for i, r in enumerate(rows):
+        for j in range(i, len(rows)):
+            out[i][j] = out[j][i] = sum(map(mul, r, cols[j]))
+    return out
+
+
 NS = (3.4445, -4.7750, 2.0315)  # Jordan et al. 2024: five steps push every singular value into about 0.7 to 1.2
 
 
@@ -137,8 +148,8 @@ def newton_schulz(m, steps=5):
     x = [[v / size for v in row] for row in x]
     a, b, c = NS
     for _ in range(steps):
-        g = _mul(x, _t(x))
-        poly = [[b * p + c * q for p, q in zip(r, s)] for r, s in zip(g, _mul(g, g))]
+        g = _gram(x)  # X X^T, symmetric
+        poly = [[b * p + c * q for p, q in zip(r, s)] for r, s in zip(g, _gram(g, _t(g)))]  # g g, symmetric too
         x = [[a * p + q for p, q in zip(r, s)] for r, s in zip(x, _mul(poly, x))]
     return _t(x) if flip else x
 
@@ -365,16 +376,16 @@ def _halves(problem, x, chosen, last):
 def measure(problem, run, x, first, move, note):
     """The loss over all points, for the charts, and over the held-out points if there are any. The method neither sees
     nor pays for it."""
-    cost = problem.cost(x)
+    cost, right = problem.cost_and_right(x)
     run.offer(x, cost)
-    held = {}
-    if problem.test:  # one pass over the held-out points gives both their loss and, where measured, Dice and calibration
-        loss, report = problem.held_out(x, calibrate=run.progress > 0.85)
+    held, late = {}, run.progress > 0.85
+    if problem.test and (late or len(run.frames) % 2 == 0):  # one pass over the held-out points gives their loss and, where
+        loss, report = problem.held_out(x, calibrate=late)  # measured, Dice; on every other frame, and on all near the end
         held["t"] = float(f"{loss:.4g}")
         if report:
             held["m"] = report
     run.frame(x, cost, note, force=True, u=move and problem.per_layer(move), d=float(f"{math.dist(x, first):.4g}"), h=float(f"{cost:.4g}"),
-              ok=round(problem.right(x), 3), **held)
+              ok=round(right, 3), **held)
 
 
 def train_schedule_free(problem, run, lr, beta=0.9, beta2=0.999, decay=0.0, batch=16):

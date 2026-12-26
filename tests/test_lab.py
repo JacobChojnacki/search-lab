@@ -605,7 +605,7 @@ def test_medical_problems_report_dice_and_calibration(name):
     assert set(report) == {"dice", "recall", "found", "of", "bins", "ece", "temp", "eceT"} and len(report["bins"]) == 10
     assert 0 <= report["dice"] <= 1 and report["recall"] == pytest.approx(report["found"] / report["of"], abs=1e-3)
     assert report["eceT"] <= report["ece"] + 1e-9
-    assert "temp" not in reports[0]  # the temperature is fitted only near the end
+    assert set(reports[0]) == {"dice", "recall", "found", "of"}  # the calibration is measured only near the end
 
 
 def test_the_lesion_is_rare_and_the_cancer_data_is_real():

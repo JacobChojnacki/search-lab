@@ -4,35 +4,60 @@ const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const KINDS = { surface: "landscape", network: "network", flight: "flight", maze: "maze", tour: "tsp", harvest: "harvest" }, TAB = Object.fromEntries(Object.entries(KINDS).map(e => e.reverse()));
 const LETTER = "ABCD", calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
-const narrow = matchMedia("(max-width:900px)"); // phones and narrow windows: some parts fold away
+const narrow = matchMedia("(max-width:900px)");
+{ // the web font loads without holding up the first paint; it is switched on once it is here
+  const font = document.querySelector("link[data-font]");
+  if (font) { const on = () => { font.media = "all"; }; if (font.sheet) on(); else font.addEventListener("load", on); }
+} // phones and narrow windows: some parts fold away
 
 /* ---- engine: the Python solvers, reached over HTTP (local lab) or inside a worker (hosted page) ---- */
-const Engine = {
-  ready: false,
+const Engine = { // a few Pythons side by side on the hosted page, so the four panels train at the same time
+  ready: false, pool: [], queue: [],
+  size() { // one per spare core, at most four, fewer where memory is short; the local server runs one at a time anyway
+    const cores = navigator.hardwareConcurrency || 2, memory = navigator.deviceMemory || 4;
+    return Math.max(1, Math.min(4, cores - 1, Math.floor(memory / 2)));
+  },
   async start() {
     if (document.querySelector("meta[name=engine]").content === "server") {
       this.send = async m => (await fetch("api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) })).json();
     } else {
-      const worker = new Worker("worker.js", { type: "module" }), waiting = new Map(); let n = 0, up, down; this.worker = worker;
-      const boot = new Promise((a, b) => { up = a; down = b; });
-      worker.onmessage = ({ data }) => {
-        if (data.status) status(data.status, "loading");
-        else if (data.ready) up();
-        else if (data.failed) down(new Error(data.failed));
-        else { waiting.get(data.id)(JSON.parse(data.answer)); waiting.delete(data.id); }
-      };
-      worker.onerror = e => down(new Error(e.message || "the Python engine did not load"));
-      this.send = m => new Promise(done => { waiting.set(++n, done); worker.postMessage({ id: n, ask: JSON.stringify(m) }); });
-      await boot;
+      this.send = m => new Promise(done => { this.queue.push({ m, done }); this.next(); });
+      await this.spawn(true);
+      for (let n = 1; n < this.size(); n++) this.spawn(false).catch(() => {}); // the others start once the first is up
     }
     this.ready = true;
   },
+  spawn(first) { // one Python in a worker; it says when it is up, then answers requests one at a time
+    const w = { worker: new Worker("worker.js", { type: "module" }), busy: null, up: false };
+    return new Promise((up, down) => {
+      w.worker.onmessage = ({ data }) => {
+        if (data.status) { if (first) status(data.status, "loading"); }
+        else if (data.ready) { w.up = true; this.pool.push(w); up(w); this.next(); }
+        else if (data.failed) down(new Error(data.failed));
+        else { const job = w.busy; w.busy = null; job.done(JSON.parse(data.answer)); this.next(); }
+      };
+      w.worker.onerror = e => down(new Error(e.message || "the Python engine did not load"));
+    });
+  },
+  next() { // hand the oldest request to a Python that is free
+    for (const w of this.pool) {
+      if (!this.queue.length) return;
+      if (!w.busy) { w.busy = this.queue.shift(); w.worker.postMessage({ ask: JSON.stringify(w.busy.m) }); }
+    }
+  },
   /* code of the user's own can sit in one endless calculation; in the browser the way out is a fresh Python */
   async run(m) {
-    if (!this.worker) return this.ask(m);
+    if (!this.pool.length) return this.ask(m);
     let bell; const late = new Promise((_, no) => { bell = setTimeout(() => no(new Error("One single step of the code never ended, so Python was started again. Look for a huge number or an endless range.")), 15000 + 4 * (m.budget || 0)); });
     try { return await Promise.race([this.ask(m), late]); }
-    catch (e) { if (/never ended/.test(e.message)) { this.ready = false; this.worker.terminate(); await this.start(); } throw e; }
+    catch (e) {
+      if (/never ended/.test(e.message)) { // stop every Python and start again: the stuck one cannot be told apart from the outside
+        this.ready = false; for (const w of this.pool) { w.worker.terminate(); w.busy?.done({ error: "stopped" }); }
+        for (const q of this.queue) q.done({ error: "stopped" });
+        this.pool = []; this.queue = []; await this.start();
+      }
+      throw e;
+    }
     finally { clearTimeout(bell); }
   },
   async ask(m) { const a = await this.send(m); if (a.error) throw new Error(a.error); return a.ok; },
@@ -93,14 +118,15 @@ function buildPanels() {
 const panel = i => $("panels").children[i];
 async function ensemble(i) { // the same method from 8 first weights: where their answers differ, the network does not know
   const s = S[K], R = s.runs[i], note = panel(i).querySelector(".note"); if (!R || !Engine.ready) return say("Wait until this run has finished and Python is ready.");
-  const fields = [], spec = s.draft || s.spec;
-  for (let seed = 1; seed <= 8; seed++) {
-    note.textContent = `Training run ${seed} of 8…`; note.classList.add("over");
-    const r = await Engine.run({ op: "solve", problem: spec, method: s.methods[i], source: s.methods[i] === "own" ? s.code : undefined, budget: s.budget, seed: s.seed + seed, params: s.params[i] });
-    const x = [...r.frames].reverse().find(f => f.x)?.x; if (x) fields.push(netField(s.P, x, 56));
-    if (s.runs[i] !== R) return; // the panel changed meanwhile
-  }
-  R._ens = fields; note.textContent = "Flat map, shaded where the 8 runs disagree: there the network does not know. Pale: all 8 agree.";
+  const fields = [], spec = s.draft || s.spec; let done = 0;
+  note.textContent = "Training 8 runs…"; note.classList.add("over");
+  await Promise.all(Array.from({ length: 8 }, async (_, k) => { // as many at once as there are Pythons
+    const r = await Engine.run({ op: "solve", problem: spec, method: s.methods[i], source: s.methods[i] === "own" ? s.code : undefined, budget: s.budget, seed: s.seed + k + 1, params: s.params[i] });
+    const x = [...r.frames].reverse().find(f => f.x)?.x; if (x) fields[k] = netField(s.P, x, 56);
+    note.textContent = `Training 8 runs: ${++done} done…`;
+  }));
+  if (s.runs[i] !== R) return; // the panel changed meanwhile
+  R._ens = fields.filter(Boolean); note.textContent = "Flat map, shaded where the 8 runs disagree: there the network does not know. Pale: all 8 agree.";
   if (!s.flat) { s.flat = true; about(); shown = []; } refresh();
 }
 /* ---- how the four methods work: their idea, and their rule as equations beside the Python that does it ---- */
@@ -163,16 +189,17 @@ async function solve(which = [0, 1, 2, 3], describe = false) {
     if (describe) { const P = await Engine.ask({ op: "describe", problem: s.spec }); if (mine !== job) return; s.P = P; s.failed = []; s.runs = [null, null, null, null]; which = [0, 1, 2, 3]; about(); if (s.fresh) { s.fresh = false; s.draft = null; buildFields(); } drawEditor(); }
     // slots left empty by a run that was overtaken are filled as well
     which = [...new Set([...which, ...empty(s)])];
-    for (const i of which) {
+    const one = async i => { // all four go out together, each shown as soon as it is back
       const own = s.methods[i] === "own", ask = { op: "solve", problem: s.spec, method: s.methods[i], budget: s.budget, seed: s.seed, params: s.params[i] }; let R;
       if (own) {
         ask.source = s.code;
-        try { R = await Engine.run(ask); } catch (e) { if (mine !== job || kind !== K) return; s.runs[i] = null; s.failed[i] = e.message; Code.failed(e.message); refresh(); continue; }
+        try { R = await Engine.run(ask); } catch (e) { if (mine !== job || kind !== K) return; s.runs[i] = null; s.failed[i] = e.message; Code.failed(e.message); refresh(); return; }
       } else R = await Engine.ask(ask);
       if (mine !== job || kind !== K) return;
       s.failed[i] = null; if (own) Code.learn(R, i);
       s.runs[i] = R; top_ = longest(); restart(); refresh();
-    }
+    };
+    await Promise.all([...which.filter(i => s.methods[i] === "own"), ...which.filter(i => s.methods[i] !== "own")].map(one)); // your code first in the queue
     status("Ready", "idle"); Code.verdict();
   } catch (e) { if (mine === job) { say(e.message[0].toUpperCase() + e.message.slice(1)); status("Ready", "idle"); } }
 }
@@ -308,12 +335,12 @@ function reliability(live) { // confidence against share right, on the held-out 
   svg.setAttribute("aria-label", $("c2t").textContent);
   svg.append(sv("line", { x1: A.X(.5), y1: A.Y(.5), x2: A.X(1), y2: A.Y(1), stroke: "var(--soft)", "stroke-dasharray": "4 4" }));
   live.forEach(([R, i], n) => {
-    const m = [...R.frames].reverse().find(f => f.m?.temp != null)?.m || [...R.frames].reverse().find(f => f.m)?.m; if (!m) return;
+    const m = [...R.frames].reverse().find(f => f.m?.bins)?.m; if (!m) return rows.push(el("li", {}, el("b", { textContent: LETTER[i], style: `color:var(--m${i % 4})` }), ` ${R.title}: stopped before the end, no calibration measured`));
     // a bin with only a few points says little: it is drawn, but small and not joined
     const pts = m.bins.filter(b => b[2]).map(b => [A.X(b[0]), A.Y(b[1]), b[2]]), c = `var(--m${i % 4})`, solid = pts.filter(p => p[2] >= 5);
     if (solid.length > 1) svg.append(sv("polyline", { points: solid.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "), fill: "none", stroke: c, "stroke-width": 2, "stroke-opacity": .8 }));
     pts.forEach(p => svg.append(sv("circle", { cx: p[0], cy: p[1], r: 2 + Math.sqrt(p[2]) * .6, fill: c, "fill-opacity": p[2] >= 5 ? .7 : .25, stroke: "var(--bg)", "stroke-width": 1.5 })));
-    rows.push(el("li", {}, el("b", { textContent: LETTER[i], style: `color:var(--m${i % 4})` }), m.temp != null ? ` ${R.title}: ${m.ece} → ${m.eceT} after dividing by T = ${m.temp}` : ` ${R.title}: ${m.ece} (stopped early, no temperature fitted)`));
+    rows.push(el("li", {}, el("b", { textContent: LETTER[i], style: `color:var(--m${i % 4})` }), ` ${R.title}: ${m.ece} → ${m.eceT} after dividing by T = ${m.temp}`));
   });
   let key = svg.parentNode.querySelector(".ecekey"); if (!key) { key = el("ul", { className: "ecekey" }); svg.after(key); }
   key.replaceChildren(el("li", { className: "small", textContent: "Calibration error (ECE), as is → after temperature scaling:" }), ...rows);
@@ -611,6 +638,7 @@ function labs() {
 }
 function about() { const P = S[K].P, lab = S[K].lab != null && LABS[K][S[K].lab]; $("title").textContent = P.title; $("hint").textContent = S[K].note || (lab && lab[1]) || P.hint || ""; $("hint").classList.toggle("callout", !!(S[K].note || lab)); $("labname").textContent = lab ? (lab[0] === P.title ? "Experiment" : `Experiment: ${lab[0]}`) : S[K].note ? "From the family tree" : "";  const flat = !solid() || !GL.ready(); $("key").textContent = [KEY[K][flat ? 1 : 0] || KEY[K][0], !flat && "Drag a panel to turn all four.", !REPLAY && TOUCH[K]].filter(Boolean).join(" "); $("flat").hidden = !(K === "landscape" || K === "maze" || K === "network"); $("flat").textContent = S[K].flat ? "3D" : "2D"; $("flat").ariaLabel = S[K].flat ? "Show in 3D" : "Show flat"; }
 function show(kind) {
+  if (!S[kind].P) { S[kind].loading?.then(() => show(kind)); return; } // its recorded start is still on the way
   Game.close(); Tree.close();
   K = kind; job++; const s = S[K];
   document.querySelectorAll("#tabs a").forEach(a => a.id === "labtab" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
@@ -725,9 +753,12 @@ document.fonts?.ready.then(redraw);
     const first = { kind: k, preset: k === "landscape" ? "rastrigin" : Object.keys(catalog.presets[k])[0] };
     S[k] = { spec: was?.spec || first, methods: known ? was.methods : [...catalog.starters[k]], params: Array.isArray(was?.params) && known ? was.params : [{}, {}, {}, {}], budget: was?.budget || catalog.budgets[k], seed: was?.seed || 0, runs: [null, null, null, null], undo: [], failed: [], flat: !!was?.flat, code: typeof was?.code === "string" ? was.code : catalog.examples[k][0][1] };
     const same = JSON.stringify([S[k].spec, S[k].methods, S[k].budget, S[k].seed]) === JSON.stringify([first, catalog.starters[k], catalog.budgets[k], 0]) && !S[k].params.some(p => Object.keys(p).length);
-    if (hosted) { const rec = await get(`start-${k}.json`); S[k].P = rec.problem; if (same) S[k].runs = rec.runs; else S[k].stale = true; } // recorded with the same solvers, so there is something to watch while Python loads
-    else S[k].P = await Engine.ask({ op: "describe", problem: S[k].spec }).catch(async () => { S[k].spec = first; return Engine.ask({ op: "describe", problem: first }); });
+    if (hosted) { // recorded with the same solvers, so there is something to watch while Python loads; all six download at once
+      S[k].loading = get(`start-${k}.json`).then(rec => { S[k].P = rec.problem; if (same) S[k].runs = rec.runs; else S[k].stale = true; });
+    } else S[k].P = await Engine.ask({ op: "describe", problem: S[k].spec }).catch(async () => { S[k].spec = first; return Engine.ask({ op: "describe", problem: first }); });
   }
+  const first = fromHash() || (KINDS[TAB[old.tab]] ? old.tab : reading ? "network" : "landscape");
+  if (hosted) await S[KINDS[first] || first].loading; // only the world shown first is waited for
   route.ready = true; document.body.classList.remove("booting");
   if (!Game.on || fromHash()) show(fromHash() || (KINDS[TAB[old.tab]] ? old.tab : reading ? "network" : "landscape"));
   if (reading) Tree.open(...location.hash.split("/").slice(1, 3));

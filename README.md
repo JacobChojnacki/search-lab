@@ -246,7 +246,8 @@ flight could use every gradient method without a change to any of them. `example
 function. Put it in `src/zto/lab/methods/` (and import it there) to have it in the lab.
 
 The lab needs nothing beyond Python; the page ships with [three.js](https://threejs.org) (MIT). `scripts/build_site.py`
-builds a static version in which the same package runs inside the browser through WebAssembly, and
+builds a static version in which the same package runs inside the browser through WebAssembly (one Python per spare
+processor core, up to four, so the four panels train side by side), and
 `.github/workflows/demo.yml` publishes it as the [live demo](https://jacobchojnacki.github.io/search-lab/) on every push to `main`. The animations above are
 filmed from real runs by `scripts/film.py`. Tests: `uv pip install -e ".[test]" && uv run pytest`; the page itself is tested in a real browser with
 `uv pip install -e ".[browser]" && uv run playwright install chromium && uv run pytest tests/test_browser.py`.

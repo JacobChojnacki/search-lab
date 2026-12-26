@@ -101,9 +101,24 @@ class Network(Problem):
             seen.append(h)
         return seen, sum(map(mul, layers[-1][0], h))
 
+    def _many(self, layers, inputs):
+        """The output for many points at once, layer by layer: one tight loop per weight instead of a call per point and
+        neuron. Several times faster in plain Python; the same numbers up to rounding in the last digit."""
+        f, cols = ACTIVATIONS[self.activation][0], [list(c) for c in zip(*inputs)][:-1]  # the last input is the 1 for the bias
+        for i, table in enumerate(layers):
+            out = []
+            for row in table:
+                acc = [row[0] * c for c in cols[0]]
+                for w, col in zip(row[1:-1], cols[1:]):
+                    acc = [a + w * c for a, c in zip(acc, col)]
+                b = row[-1]
+                out.append([a + b for a in acc] if i == len(layers) - 1 else [f(a + b) for a in acc])
+            cols = out
+        return cols[0]
+
     def _loss_of(self, layers, inputs, labels):
         try:
-            return self._loss_from([self._forward(layers, p)[1] for p in inputs], labels)
+            return self._loss_from(self._many(layers, inputs), labels)
         except (OverflowError, ValueError):
             return 1e12
 
@@ -125,8 +140,7 @@ class Network(Problem):
 
     def outputs(self, x, held=False):
         """The network's numbers before the sigmoid, for the training points or the held-out ones."""
-        layers = self._layers(x)
-        return [self._forward(layers, p)[1] for p in (self.test_inputs if held else self.inputs)]
+        return self._many(self._layers(x), self.test_inputs if held else self.inputs)
 
     def held_out(self, x, calibrate=True):
         """The loss on the held-out points and, for problems that measure, the report: one pass through the network."""
@@ -159,12 +173,12 @@ class Network(Problem):
         def error(rows):
             return sum(abs(c - a) * n for c, a, n in rows) / len(zs)
 
-        now = bins(1.0)
-        out = {"dice": round(dice, 3), "recall": round(recall, 3), "found": hits, "of": sum(labels), "bins": [[round(c, 3), round(a, 3), n] for c, a, n in now],
-               "ece": round(error(now), 4)}
-        if calibrate:  # the search over temperatures costs 31 passes over the bins: only near the end of a training
+        out = {"dice": round(dice, 3), "recall": round(recall, 3), "found": hits, "of": sum(labels)}
+        if calibrate:  # the calibration chart shows the end of a training: the bins and the temperature search only there
+            now = bins(1.0)
             best = min((math.exp(-1.5 + 3 * k / 30) for k in range(31)), key=lambda temp: error(bins(temp)))
-            out |= {"temp": round(best, 3), "eceT": round(error(bins(best)), 4)}
+            out |= {"bins": [[round(c, 3), round(a, 3), n] for c, a, n in now], "ece": round(error(now), 4),
+                    "temp": round(best, 3), "eceT": round(error(bins(best)), 4)}
         return out
 
     def test_cost(self, x):
@@ -212,8 +226,15 @@ class Network(Problem):
 
     def right(self, x) -> float:
         """Share of the training points on the correct side."""
-        layers = self._layers(x)
-        return sum((self._forward(layers, p)[1] > 0) == bool(t) for p, t in zip(self.inputs, self.labels)) / len(self.labels)
+        return sum((z > 0) == bool(t) for z, t in zip(self.outputs(x), self.labels)) / len(self.labels)
+
+    def cost_and_right(self, x):
+        """The loss on all training points and the share on the correct side, from one pass."""
+        try:
+            zs = self.outputs(x)
+        except (OverflowError, ValueError):
+            return 1e12, 0.0
+        return self._loss_from(zs, self.labels), sum((z > 0) == bool(t) for z, t in zip(zs, self.labels)) / len(self.labels)
 
     def per_layer(self, vector):
         """Typical size of the numbers in `vector`, layer by layer."""

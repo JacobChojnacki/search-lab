@@ -35,11 +35,13 @@ const Code = (() => {
     const mine = trial = { stop: false }, code = S[K].code, got = {}, out = $("trialout"); let done = 0;
     $("trialbtn").textContent = "Stop the test"; out.classList.remove("old");
     try {
-      for (const p of TRIAL) for (let seed = 0; seed < SEEDS; seed++) {
+      for (const p of TRIAL) { // the five first weights of one problem go out together, one per free Python
         if (mine.stop || K !== "network") throw null;
-        out.textContent = `Run ${done + 1} of ${TRIAL.length * SEEDS}: ${catalog.presets.network[p]}, first weights number ${seed + 1}`;
-        const R = await Engine.run({ op: "solve", problem: { kind: "network", preset: p }, method: "own", source: code, budget: catalog.budgets.network, seed, params: {} });
-        (got[p] ||= []).push(R.solvedAt); done++;
+        out.textContent = `${catalog.presets.network[p]}: ${done} of ${TRIAL.length * SEEDS} runs done`;
+        got[p] = await Promise.all(Array.from({ length: SEEDS }, async (_, seed) => {
+          const R = await Engine.run({ op: "solve", problem: { kind: "network", preset: p }, method: "own", source: code, budget: catalog.budgets.network, seed, params: {} });
+          done++; out.textContent = `${catalog.presets.network[p]}: ${done} of ${TRIAL.length * SEEDS} runs done`; return R.solvedAt;
+        }));
       }
       report(got);
     } catch (e) { if (e) { failed(e.message); out.textContent = ""; } else out.textContent = "The test was stopped."; }
