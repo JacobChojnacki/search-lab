@@ -124,8 +124,10 @@ the direction $D$, the scale $S$), and pointing at or tapping one opens a card: 
 Under each equation, *Where does this come from?* opens a sheet that walks through the derivation one step at a time
 (why the gradient points downhill, why momentum is a sum of old slopes, why Adam divides by $1-\beta^t$, why Muon's step
 is $UV^\top$, why Shampoo uses fourth roots), with a picture to play with on the key step (the rate and the valley, the
-memory of $\beta$, the bias correction over time, Newton-Schulz pushing singular values to 1), a line to remember, and a
-question to check yourself. Answered questions come back in a small review deck after 1, 3, 7 and 21 days. The
+memory of $\beta$, the bias correction over time, Newton-Schulz pushing singular values to 1, Nesterov braking before the
+bottom, the memory Shampoo saves), a line to remember, and a question to check yourself. The Lab's methods have the same
+sheets (why annealing accepts a worse step, why A* adds a guess, why ants let scent evaporate, why random search fails in
+many directions), and there a letter's card gives its meaning for that method: in A*, $g$ is the price paid, not a slope. Answered questions come back in a small review deck after 1, 3, 7 and 21 days. The
 side-by-side table says in words what each optimizer's $D$ and $S$ do, and what changed. That code runs
 in the editor and trains exactly like the built-in optimizer. **Exercises** use that: start from SGD's code, turn it into Momentum,
 press *Check*, and the page says whether your losses match Momentum's to nine digits or where they part. Momentum, RMSprop and Adam

@@ -126,3 +126,24 @@ def test_on_a_phone_the_panels_come_first(site, browser):
     page.wait_for_selector("#treemap.list")
     assert page.evaluate("getComputedStyle(document.getElementById('treemap')).display") == "flex"
     assert page.errors == []
+
+
+def test_the_lab_guide_opens_a_sheet_with_the_methods_own_letters(site, browser):
+    page = page_of(browser)
+    page.goto(site + "#tour")
+    page.wait_for_function(READY, timeout=120_000)
+    page.click("#gtabs button >> nth=2")  # the third method's card
+    button = page.locator("#gcard .dbtn").first
+    button.click()
+    page.wait_for_selector("dialog.sheet[open]")
+    assert page.inner_text(".sheet h3") and page.locator(".sheet .viz, .sheet .bigeq").count() >= 1
+    page.keyboard.press("Escape")
+    page.goto(site + "#maze")
+    page.wait_for_function(READY, timeout=120_000)
+    titles = page.eval_on_selector_all("#gtabs button", "bs => bs.map(b => b.textContent)")
+    k = next(i for i, t in enumerate(titles) if "A*" in t)
+    page.click(f"#gtabs button >> nth={k}")
+    page.locator("#gcard mi[data-symbol=g]").first.hover()
+    page.wait_for_selector(".symtip:not([hidden])")
+    assert "price paid" in page.inner_text(".symtip")  # in A*, g is the price so far, not a slope
+    assert page.errors == []

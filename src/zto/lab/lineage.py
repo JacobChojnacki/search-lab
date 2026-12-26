@@ -435,19 +435,20 @@ GLOSSARY = [("w", "weight", "one number of the network; training changes them"),
 from zto.lab.derive import CAST_MEANING, DERIVATIONS, EXTRA, SYMBOLS, WORDS, key_of  # noqa: E402  (they need nothing from here)
 
 
-def _derivation(k, d):
+def _derivation(d, x, cast):
     """One derivation as the page draws it: MathML and HTML, its cast of symbols, a line to remember, a question."""
-    x = EXTRA[k]
     q, options, right, why = x["quiz"]
     return {"title": _note(d["title"]), "picture": d["picture"], "hook": x["hook"],
             "steps": [[_math(eq) if eq else "", _note(text)] for eq, text in d["steps"]],
-            "cast": [[c, *(CAST_MEANING.get((k, c)) or SYMBOLS[c])] for c in x["cast"]],
-            "quiz": {"q": _note(q), "options": [_note(o) for o in options], "answer": right, "why": _note(why)},
+            "cast": [list(c) for c in cast], "quiz": {"q": _note(q), "options": [_note(o) for o in options], "answer": right, "why": _note(why)},
             "viz": list(x["viz"]) if "viz" in x else None}
 
 
-# where each equation comes from: the cards open these from a row
-DERIVE = {k: _derivation(k, d) for k, d in DERIVATIONS.items()}
+from zto.lab.derive_lab import LAB  # noqa: E402
+
+# where each equation comes from: the cards open these from a row; the lab's other methods under "lab:" + their key
+DERIVE = {k: _derivation(d, EXTRA[k], [(c, *(CAST_MEANING.get((k, c)) or SYMBOLS[c])) for c in EXTRA[k]["cast"]]) for k, d in DERIVATIONS.items()}
+DERIVE |= {f"lab:{k}": _derivation(d, d, d["cast"]) for k, d in LAB.items()}
 
 for _n in NODES:
     _w = WHY[_n["key"]]

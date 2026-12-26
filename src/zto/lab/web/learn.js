@@ -8,29 +8,34 @@ const Learn = (() => {
   const css = name => { // a colour variable as the canvas can use it: light-dark() and var() resolved by the browser
     const probe = el("span", { style: `color:var(${name})` }); document.body.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return c;
   };
-  let cast = {}; // in an open sheet, letters that mean something else there (L and R in Shampoo)
+  // what a letter means where it stands: the derivation of the nearest [data-cast], else the glossary
+  const meanings = key => Object.fromEntries((catalog.lineage.derive[key]?.cast || []).map(([c, ...info]) => [c, info]));
+  const contextOf = node => node.closest?.("[data-cast]")?.dataset.cast;
+  const meaning = (node, t) => meanings(contextOf(node))[t] || catalog.lineage.symbols[t];
 
   /* ---- symbols: colour, a dotted line, and a card ---- */
-  function decorate(root) {
+  function decorate(root, castKey) { // castKey: the derivation whose meanings hold here (a lab method's letters differ)
+    if (castKey) root.dataset.cast = castKey;
+    const lab = (contextOf(root) || "").startsWith("lab:");
     root.querySelectorAll("mi, mo").forEach(e => {
-      const t = e.textContent.trim(), info = cast[t] || catalog.lineage.symbols[t];
+      const t = e.textContent.trim(), info = meaning(e, t);
       if (!info || (e.tagName.toLowerCase() === "mo" && t !== "∇")) return;
-      e.dataset.symbol = t; e.classList.add("symbol"); if (TONE[t]) e.classList.add("sym", `sym-${TONE[t]}`);
-      e.setAttribute("tabindex", "0"); e.setAttribute("role", "button"); e.setAttribute("aria-label", `${t}: ${(cast[t] || info)[0]}`);
+      e.dataset.symbol = t; e.classList.add("symbol"); if (TONE[t] && !lab) e.classList.add("sym", `sym-${TONE[t]}`);
+      e.setAttribute("tabindex", "0"); e.setAttribute("role", "button"); e.setAttribute("aria-label", `${t}: ${info[0]}`);
     });
     root.querySelectorAll(".line [data-sym]").forEach(e => { const k = CODE[e.textContent]; if (k) { e.dataset.symbol = k; e.classList.add("symbol"); } });
   }
   let tip = null, hideTimer = 0, showTimer = 0, anchor = null, shownAt = 0;
-  function card(symbol) {
-    const [name, says, code, shape] = cast[symbol] || catalog.lineage.symbols[symbol];
-    return [el("div", { className: "tiphead" }, el("span", { className: `tipsym ${TONE[symbol] ? "sym-" + TONE[symbol] : ""}`, textContent: symbol }), el("b", { textContent: name })),
+  function card(node) {
+    const symbol = node.dataset.symbol, [name, says, code, shape] = meaning(node, symbol), tone = !(contextOf(node) || "").startsWith("lab:") && TONE[symbol];
+    return [el("div", { className: "tiphead" }, el("span", { className: `tipsym ${tone ? "sym-" + tone : ""}`, textContent: symbol }), el("b", { textContent: name })),
       el("p", { textContent: says }),
-      el("dl", {}, ...(code ? [el("dt", { textContent: "In code" }), el("dd", {}, el("code", { textContent: code }))] : []), el("dt", { textContent: "Size" }), el("dd", { textContent: shape }))];
+      el("dl", {}, ...(code ? [el("dt", { textContent: "In code" }), el("dd", {}, el("code", { textContent: code }))] : []), ...(shape ? [el("dt", { textContent: "Size" }), el("dd", { textContent: shape })] : []))];
   }
   function show(target) {
     clearTimeout(hideTimer); if (!tip) { tip = el("div", { className: "symtip", role: "tooltip", id: "symtip" }); tip.onpointerenter = () => clearTimeout(hideTimer); tip.onpointerleave = () => hide(); }
     (target.closest("dialog") || document.body).append(tip);
-    anchor = target; shownAt = Date.now(); tip.replaceChildren(...card(target.dataset.symbol)); tip.hidden = false; target.setAttribute("aria-describedby", "symtip");
+    anchor = target; shownAt = Date.now(); tip.replaceChildren(...card(target)); tip.hidden = false; target.setAttribute("aria-describedby", "symtip");
     const r = target.getBoundingClientRect(), w = Math.min(300, innerWidth - 16); tip.style.width = `${w}px`;
     const left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)), below = r.bottom + 10 + tip.offsetHeight < innerHeight;
     Object.assign(tip.style, { left: `${left}px`, top: `${below ? r.bottom + 8 : r.top - tip.offsetHeight - 8}px` });
@@ -51,7 +56,7 @@ const Learn = (() => {
     if (sheet) return sheet;
     sheet = el("dialog", { className: "sheet", ariaLabelledby: "sheettitle" });
     sheet.addEventListener("click", e => { if (e.target === sheet) close(); }); // a click on the dimmed page closes it
-    sheet.addEventListener("close", () => { hide(true); cast = {}; sheet.returnTo?.focus?.(); });
+    sheet.addEventListener("close", () => { hide(true); sheet.returnTo?.focus?.(); });
     sheet.addEventListener("keydown", e => {
       if (e.target.closest("input, button.opt")) return;
       if (e.key === "ArrowRight" && sheet.querySelector(".next")?.textContent !== "Done") { sheet.querySelector(".next:not([hidden])")?.click(); e.preventDefault(); }
@@ -64,8 +69,7 @@ const Learn = (() => {
 
   function open(key, context) {
     const d = catalog.lineage.derive[key]; if (!d) return;
-    const box = dialog(); box.returnTo = document.activeElement;
-    cast = Object.fromEntries(d.cast.map(([c, ...info]) => [c, info]));
+    const box = dialog(); box.returnTo = document.activeElement; box.dataset.cast = key;
     const pages = d.steps.map((s, k) => ({ s, k })).concat([{ end: true }]);
     let at = 0, all = false;
     const stage = el("div", { className: "stage", ariaLive: "polite" }), bar = el("div", { className: "progress", role: "progressbar", ariaValuemin: "1", ariaValuemax: String(pages.length) });
@@ -89,7 +93,7 @@ const Learn = (() => {
     };
     back.onclick = () => { at--; draw(); }; next.onclick = () => { if (at === pages.length - 1) return close(); at++; draw(); at === pages.length - 1 ? stage.querySelector(".opt")?.focus() : next.focus(); };
     whole.onclick = () => { all = !all; draw(); };
-    const chips = el("div", { className: "cast", ariaLabel: "The symbols in this derivation" }, el("span", { className: "castlabel", textContent: "Meet the symbols" }),
+    const chips = el("div", { className: "cast", hidden: !d.cast.length, ariaLabel: "The symbols in this derivation" }, el("span", { className: "castlabel", textContent: "Meet the symbols" }),
       ...d.cast.map(([c, name]) => { const b = el("button", { className: "castchip" }, html("span", `<math><mi>${c}</mi></math>`, "castsym"), el("span", { textContent: name })); return b; }));
     box.replaceChildren(
       el("header", {}, el("div", {}, el("p", { className: "kicker", textContent: context ? `Where it comes from · ${context}` : "Where it comes from" }), html("h3", d.title, "")), el("button", { className: "x", ariaLabel: "Close", textContent: "×", onclick: close })),
@@ -135,11 +139,11 @@ const Learn = (() => {
     b.onclick = () => review(); listeners.push(paint); paint(); return b;
   }
   function review() {
-    const list = shuffle(due()), box = dialog(); box.returnTo = document.activeElement; let at = 0, right = 0;
+    const list = shuffle(due()), box = dialog(); box.returnTo = document.activeElement; delete box.dataset.cast; let at = 0, right = 0;
     const stage = el("div", { className: "stage" }), next = el("button", { className: "next go", textContent: "Next card →", hidden: true }), count = el("span", { className: "count" });
     const draw = () => {
       if (at >= list.length) { stage.replaceChildren(el("section", { className: "page in done" }, el("p", { className: "big", textContent: list.length ? `${right} of ${list.length} right.` : "Nothing is due." }), el("p", { className: "note", textContent: "Cards you got right come back later: after 1, 3, 7, then 21 days. The ones you missed come back in ten minutes." }))); next.hidden = true; count.textContent = ""; return; }
-      const key = list[at], d = catalog.lineage.derive[key]; cast = Object.fromEntries(d.cast.map(([c, ...info]) => [c, info]));
+      const key = list[at], d = catalog.lineage.derive[key]; stage.dataset.cast = key;
       const p = endPage(key, d, ok => { right += ok; next.hidden = false; next.focus(); });
       p.prepend(html("p", d.title, "stepno"), el("button", { className: "link", textContent: "Open the derivation", onclick: () => open(key) }));
       stage.replaceChildren(p); p.classList.add("in"); decorate(stage); next.hidden = true; count.textContent = `${at + 1} / ${list.length}`;
@@ -248,6 +252,15 @@ const Learn = (() => {
         go();
       },
       singular() {
+        if (args[0] === "shampoo") { // L^-p G R^-p: each stretch σ becomes σ^(1 - 4p)
+          const s0 = [1, .7, .4, .2, .08, .03, .01]; let pw = 0;
+          const go = slide("Power p on each side", 0, .25, .01, 0, v => { pw = v; redraw(); return v.toFixed(2); });
+          redraw = () => { const [g, w, h] = paper(180), s = s0.map(v => v ** (1 - 4 * pw)), bw = (w - 40) / s.length, Y = v => h - 24 - v / 1.15 * (h - 44);
+            s.forEach((v, i) => { g.fillStyle = C.d; g.fillRect(20 + i * bw + 6, Y(v), bw - 12, Y(0) - Y(v)); text(g, v.toFixed(2), 20 + i * bw + bw / 2, Y(v) - 4, C.ink, "center"); });
+            text(g, "the stretches σ of one layer's slopes, after L^(-p) G R^(-p)", 20, 14);
+            cap.textContent = pw < .25 ? `p = ${pw.toFixed(2)}: each σ becomes σ^${(1 - 4 * pw).toFixed(2)}. Slide to 1/4.` : "p = 1/4 on each side: every σ becomes σ⁰ = 1, exactly Muon's U Vᵀ."; };
+          return go();
+        }
         const p = s => 3.4445 * s - 4.775 * s ** 3 + 2.0315 * s ** 5, s0 = [1, .7, .4, .2, .08, .03, .01]; let n = 0;
         const go = slide("Newton–Schulz steps", 0, 5, 1, 0, v => { n = v; redraw(); return String(v); });
         redraw = () => { const [g, w, h] = paper(180), s = s0.map(v => { for (let k = 0; k < n; k++) v = p(v); return v; }), bw = (w - 40) / s.length, Y = v => h - 24 - v / 1.3 * (h - 44);
@@ -255,6 +268,76 @@ const Learn = (() => {
           s.forEach((v, i) => { g.fillStyle = C.d; g.fillRect(20 + i * bw + 6, Y(v), bw - 12, Y(0) - Y(v)); text(g, v.toFixed(2), 20 + i * bw + bw / 2, Y(v) - 4, C.ink, "center"); });
           text(g, "the seven stretches σ of one layer's direction", 20, 14);
           cap.textContent = n ? `After ${n} step${n > 1 ? "s" : ""} of aσ + bσ³ + cσ⁵: ${n < 5 ? "the small ones are catching up" : "every direction is about the same length"}.` : "Before: one direction is a hundred times longer than another. Move the slider."; };
+        go();
+      },
+      lookahead() { // a ball rolling into a valley: heavy ball against Nesterov
+        let beta = .9;
+        const go = slide("β, the speed kept", .5, .97, .01, beta, v => { beta = v; redraw(); return v.toFixed(2); });
+        redraw = () => { const [g, w, h] = paper(200), T = 70, run = ahead => { let x = 1.5, m = 0; const out = [x]; for (let t = 0; t < T; t++) { const s = 4 * x; m = beta * m + s; x -= .05 * (ahead ? s + beta * m : m); out.push(x); } return out; };
+          const a = run(false), b = run(true), X = t => 24 + t / T * (w - 40), Y = v => h / 2 - v / 1.6 * (h / 2 - 18);
+          line(g, [[X(0), Y(0)], [X(T), Y(0)]], C.rule, 1, [3, 3]); text(g, "the bottom", X(T), Y(0) - 6, C.soft, "right");
+          line(g, a.map((v, t) => [X(t), Y(v)]), C.m, 2.5); line(g, b.map((v, t) => [X(t), Y(v)]), C.d, 2.5);
+          text(g, "position of the weight, step by step", 24, 14); text(g, "Momentum", X(6), Y(Math.min(...a.slice(0, 20))) + 16, C.m); text(g, "Nesterov", X(30), Y(b[30]) - 10, C.d);
+          const over = r => Math.max(0, -Math.min(...r)); cap.textContent = `β = ${beta.toFixed(2)}: Momentum overshoots the bottom by ${over(a).toFixed(2)}, Nesterov by ${over(b).toFixed(2)}: it brakes earlier because it already counts the next step's slope.`; };
+        go();
+      },
+      kronecker() {
+        let n = 3; const sizes = [8, 16, 32, 64, 128, 256, 512, 1024];
+        const go = slide("Layer of n × n weights, n =", 0, 7, 1, n, v => { n = sizes[v]; redraw(); return String(n); });
+        redraw = () => { const [g, w, h] = paper(170), rows = [["Adagrad: one number per weight", n * n, C.s], ["Full matrix: every pair of weights", n ** 4, C.g], ["Shampoo: L and R", 2 * n * n, C.d]], top = Math.log10(1024 ** 4) + .5;
+          rows.forEach(([t, v, c], i) => { const y = 26 + i * 46, len = Math.log10(v) / top * (w - 210); text(g, t, 20, y + 4, C.ink); g.fillStyle = c; g.fillRect(20, y + 10, Math.max(2, len), 16); text(g, v >= 1e6 ? `${(v / 1e6).toPrecision(3)} million numbers` : `${v.toLocaleString("en")} numbers`, 28 + len, y + 23, C.soft); });
+          cap.textContent = `For a ${n} × ${n} layer, the full matrix would need ${(n ** 4).toExponential(1).replace("e+", " × 10^")} numbers; Shampoo's two keep ${(2 * n * n).toLocaleString("en")}, only twice Adagrad.`; };
+        go();
+      },
+      rmsbars() {
+        const shapes = [[8, 3], [8, 8], [64, 64], [512, 2048]]; let k = 0; toggle(["U Vᵀ alone", "times 0.2 √max(r, c)"], j => { k = j; redraw(); });
+        redraw = () => { const [g, w, h] = paper(170), bw = (w - 40) / shapes.length, Y = v => h - 26 - v / .62 * (h - 50);
+          shapes.forEach(([r, c], i) => { const v = k ? .2 : 1 / Math.sqrt(Math.max(r, c)), x = 20 + i * bw + 10; g.fillStyle = C.d; g.fillRect(x, Y(v), bw - 20, Y(0) - Y(v)); text(g, v.toFixed(3), x + (bw - 20) / 2, Y(v) - 4, C.ink, "center"); text(g, `${r} × ${c}`, x + (bw - 20) / 2, h - 8, C.soft, "center"); });
+          text(g, "typical size of one weight's step, per layer shape", 20, 14);
+          cap.textContent = k ? "Scaled: every layer steps about 0.2 per weight, as a typical AdamW step does." : "Alone, a big layer's steps are tiny: 1/√max(r, c), from 0.35 down to 0.02."; };
+        redraw();
+      },
+      curse() {
+        let d = 3;
+        const go = slide("Directions d", 1, 10, 1, d, v => { d = v; redraw(); const q = .1 ** d, p = 1 - Math.pow(1 - q, 3000); cap.textContent = `d = ${d}: one guess in ${(10 ** d).toLocaleString("en")} is good. With 3,000 guesses the chance of at least one hit is ${(100 * p).toFixed(p > .999 ? 0 : 1)}%.`; return String(v); });
+        redraw = () => { const [g, w, h] = paper(170), X = v => 24 + v / 10 * (w - 48);
+          for (let k = 1; k <= 10; k++) { g.fillStyle = k === d ? C.g : C.plane; g.fillRect(X(k - 1) + 3, h - 26 - k / 10 * (h - 60), X(1) - X(0) - 6, k / 10 * (h - 60)); text(g, String(k), X(k - .5), h - 8, C.soft, "center"); }
+          const budget = Math.log10(3000) / 10 * (h - 60); line(g, [[24, h - 26 - budget], [w - 24, h - 26 - budget]], C.ink, 1.5, [5, 4]); text(g, "3,000 guesses", w - 24, h - 30 - budget, C.ink, "right");
+          text(g, "guesses needed for one hit (each step up: ten times more)", 24, 14); };
+        go();
+      },
+      metropolis() {
+        let T = 1;
+        const go = slide("Temperature T", .05, 5, .05, T, v => { T = v; redraw(); cap.textContent = `T = ${T.toFixed(2)}: a step worse by 1 passes ${(100 * Math.exp(-1 / T)).toFixed(0)}% of the time, worse by 3 passes ${(100 * Math.exp(-3 / T)).toFixed(1)}%.`; return v.toFixed(2); });
+        redraw = () => { const [g, w, h] = paper(), X = v => 30 + v / 5 * (w - 50), Y = v => h - 22 - v * (h - 44);
+          line(g, [[X(0), Y(1)], [X(5), Y(1)]], C.rule, 1, [3, 3]); line(g, Array.from({ length: 101 }, (_, i) => { const v = i / 20; return [X(v), Y(Math.exp(-v / T))]; }), C.g, 2.5);
+          for (const v of [1, 3]) dot(g, X(v), Y(Math.exp(-v / T)), 5, C.ink);
+          text(g, "chance a worse step is accepted", 30, 14); text(g, "how much worse, Δf", w - 20, h - 6, C.soft, "right"); text(g, "1", X(1), h - 6, C.soft, "center"); text(g, "3", X(3), h - 6, C.soft, "center"); };
+        go();
+      },
+      twoopt() {
+        const P = [[.15, .3], [.5, .12], [.85, .3], [.85, .72], [.5, .88], [.15, .72]], before = [0, 1, 3, 2, 4, 5], after = [0, 1, 2, 3, 4, 5]; let k = 0;
+        toggle(["With a crossing", "After one 2-opt swap"], j => { k = j; redraw(); });
+        redraw = () => { const [g, w, h] = paper(200), X = v => 20 + v * (w - 40), Y = v => 10 + v * (h - 20), tour = k ? after : before, len = tour.reduce((a, c, i) => a + Math.hypot(P[c][0] - P[tour[(i + 1) % 6]][0], (P[c][1] - P[tour[(i + 1) % 6]][1]) * .6), 0);
+          line(g, [...tour, tour[0]].map(c => [X(P[c][0]), Y(P[c][1])]), k ? C.d : C.g, 2.5); P.forEach(([x, y]) => dot(g, X(x), Y(y), 6, C.ink));
+          cap.textContent = k ? `Uncrossed: the two crossing roads were replaced by two that do not cross, and the tour is shorter (${len.toFixed(2)}).` : `Two roads cross in the middle. Tour length ${len.toFixed(2)}.`; };
+        redraw();
+      },
+      pheromone() {
+        let rho = .1;
+        const go = slide("Evaporation ρ", .02, .5, .01, rho, v => { rho = v; redraw(); cap.textContent = `ρ = ${rho.toFixed(2)}: an abandoned road loses half its scent in ${(Math.log(2) / -Math.log(1 - rho)).toFixed(1)} rounds; a road on every best tour climbs towards 1.`; return v.toFixed(2); });
+        redraw = () => { const [g, w, h] = paper(), T = 60, X = t => 30 + t / T * (w - 50), Y = v => h - 22 - v * (h - 44); let a = .1, b = 1; const A = [[X(0), Y(a)]], B = [[X(0), Y(b)]];
+          for (let t = 1; t <= T; t++) { a = (1 - rho) * a + rho; b = (1 - rho) * b; A.push([X(t), Y(a)]); B.push([X(t), Y(b)]); }
+          line(g, [[X(0), Y(1)], [X(T), Y(1)]], C.rule, 1, [3, 3]); line(g, A, C.d, 2.5); line(g, B, C.g, 2.5);
+          text(g, "on the best tour", X(T), Y(a) + 16, C.d, "right"); text(g, "abandoned", X(8), Y(B[8][1] ? (1 - rho) ** 8 : 0) - 8, C.g); text(g, "scent on a road, round by round", 30, 14); };
+        go();
+      },
+      softmax() {
+        const base = [.5, 0, -.5, -1]; let a = 1;
+        const go = slide("Score θ of road A", -3, 3, .1, a, v => { a = v; redraw(); return v.toFixed(1); });
+        redraw = () => { const [g, w, h] = paper(170), th = [a, ...base.slice(1)], e = th.map(Math.exp), z = e.reduce((p, q) => p + q, 0), p = e.map(v => v / z), bw = (w - 40) / 4, Y = v => h - 26 - v * (h - 50);
+          p.forEach((v, i) => { const x = 20 + i * bw + 12; g.fillStyle = i ? C.soft : C.d; g.fillRect(x, Y(v), bw - 24, Y(0) - Y(v)); text(g, `${(100 * v).toFixed(0)}%`, x + (bw - 24) / 2, Y(v) - 4, C.ink, "center"); text(g, `road ${"ABCD"[i]}, θ = ${th[i].toFixed(1)}`, x + (bw - 24) / 2, h - 8, C.soft, "center"); });
+          text(g, "chance of each next road", 20, 14); cap.textContent = `Raising one score takes chance from all the others: the chances always add up to 100%. A gets ${(100 * p[0]).toFixed(0)}%.`; };
         go();
       },
       gate() {

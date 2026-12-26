@@ -653,3 +653,20 @@ def test_every_equation_says_where_it_comes_from():
         assert len(d["quiz"]["options"]) == 3 and d["quiz"]["why"] and all(len(c) == 5 for c in d["cast"])
         assert d["viz"] is None or d["viz"][1] < len(d["steps"])
     assert all(set(n["words"]) == {"D", "S", "change"} for n in NODES)
+
+
+def test_every_lab_method_has_a_sheet_and_its_letters_mean_what_they_mean_there():
+    from zto.lab.explain import guide
+    from zto.lab.lineage import DERIVE
+    for kind, methods in catalog()["methods"].items():
+        for m in methods:
+            g = guide(kind, m["key"])
+            if not g or set(g) == {"tree"}:
+                continue
+            keys = [r["dk"] for r in g["rule"] if r.get("dk")]
+            assert keys and all(k in DERIVE for k in keys), (kind, m["key"])
+    astar = DERIVE["lab:astar"]
+    assert dict((c[0], c[1]) for c in astar["cast"])["g"] == "price paid"  # not the slope
+    for k, d in DERIVE.items():
+        if k.startswith("lab:"):
+            assert len(d["quiz"]["options"]) == 3 and d["hook"] and d["picture"] and len(d["steps"]) >= 2, k

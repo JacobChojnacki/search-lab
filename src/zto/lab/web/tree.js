@@ -1,7 +1,7 @@
 "use strict";
 /* The family tree of optimizers: who came from whom, what each one changed, and what our own runs say about it. */
 const Tree = (() => {
-  const T = { on: false, open: (k, part) => open(k, part), close, passed: k => remember("ex", k, true), parts: (n, picture) => parts(n, picture), layout, tick: now => tick(now), ruleBox: (rows, label, context) => ruleBox(rows, label, context), node: k => by(k), goto: k => { picked = k; location.hash = "#optimizers"; } };
+  const T = { on: false, open: (k, part) => open(k, part), close, passed: k => remember("ex", k, true), parts: (n, picture) => parts(n, picture), layout, tick: now => tick(now), ruleBox: (rows, label, context, castKey) => ruleBox(rows, label, context, castKey), node: k => by(k), goto: k => { picked = k; location.hash = "#optimizers"; } };
   let picked = "gd", built = false, tab = "overview"; // the card's tab stays when you pick another optimizer, to compare like with like
   const nodes = () => catalog.lineage.nodes, by = k => nodes().find(n => n.key === k);
   const kids = n => nodes().filter(c => c.parents.includes(n.key));
@@ -401,7 +401,7 @@ const Tree = (() => {
     box.addEventListener("pointerleave", () => lit(null));
   }
   function rule(n) { return ruleBox(n.rule, n.code ? "Python, as in the editor" : "Python", n.title); }
-  function ruleBox(rows, label, context) { // equations on the left, the Python that does each one on the right, a note under both
+  function ruleBox(rows, label, context, castKey) { // equations on the left, the Python that does each one on the right, a note under both
     const box = el("div", { className: "rule" });
     box.append(el("span", { className: "head", textContent: "Math" }), el("span", { className: "head", textContent: label }));
     const told = new Set(); // each derivation is offered once per box, under the first row that needs it
@@ -422,7 +422,9 @@ const Tree = (() => {
         why.append(el("button", { className: "dbtn", textContent: "Where does this come from?", onclick: () => Learn.open(r.dk, context) }));
       }
     });
-    tagMath(box); link(box); Learn.decorate(box);
+    tagMath(box); link(box);
+    if ((castKey || "").startsWith("lab:")) box.querySelectorAll(".sym").forEach(e => e.classList.remove("sym-g", "sym-m", "sym-s", "sym-d", "sym-S", "sym-w")); // letters mean other things there
+    Learn.decorate(box, castKey);
     return box;
   }
 

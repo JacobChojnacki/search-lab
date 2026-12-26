@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from zto.lab.derive import key_of
+from zto.lab.derive_lab import SAME
 from zto.lab.lineage import NODES, _math, _note
 
 # key, or key@kind where a method means something different on one kind of problem:
@@ -226,10 +228,11 @@ def _plain(src):
 def _for_points(rule):
     """A network optimizer's rule, for a point on a map: weights w become a position x, nothing is marked, and the shared
     step w <- w - eta * D / S is written out."""
-    rows = []
+    rows, keys = [], []
     for row in rule:
         if len(row) > 3 or row[1].startswith("#"):
             continue
+        keys.append(key_of(row[0]))
         eq, code, note = row[:3]
         code = code.replace("⟦", "").replace("⟧", "")
         eq = re.sub(r"(?<![A-Za-z])w(?![A-Za-z])", "x", _plain(eq)).replace("∇L_{all}(x)", "∇f(x)").replace("∇L_B(x)", "∇f(x)").replace("∇L_{B}(x)", "∇f(x)")
@@ -238,7 +241,8 @@ def _for_points(rule):
         rows.append((eq, code, note))
     if not any(r[0].startswith("x <-") for r in rows):
         rows.append(("x <- x - η frac{D}{S}", "x = [xi - rate * di / Si\n     for xi, di, Si in zip(x, d, S)]", "the step, the same for all of them"))
-    return rows
+        keys.append("step")
+    return rows, keys
 
 
 def guide(kind, key):
@@ -247,12 +251,15 @@ def guide(kind, key):
         return {"tree": key}  # the page takes the card from the family tree
     if kind in ("landscape", "flight") and key in GRADIENT_KEYS:
         from zto.lab.lineage import WHY
-        (problem, fix, price), rows, tree = ON_A_MAP[key], _for_points(WHY[GRADIENT_KEYS[key]]["rule"]), GRADIENT_KEYS[key]
+        (problem, fix, price), (rows, keys), tree = ON_A_MAP[key], _for_points(WHY[GRADIENT_KEYS[key]]["rule"]), GRADIENT_KEYS[key]
     else:
-        entry = GUIDE.get(f"{key}@{kind}") or GUIDE.get(key)
+        name = f"{key}@{kind}" if f"{key}@{kind}" in GUIDE else key
+        entry = GUIDE.get(name)
         if entry is None:
             return None
         problem, fix, price, rows = entry
-        tree = None
+        tree, sheet = None, f"lab:{SAME.get(name, name)}"
+        return {"problem": problem, "fix": fix, "price": price, "tree": tree, "cast": sheet,
+                "rule": [{"eq": _math(eq), "code": code, "why": _note(note), "was": False, "dk": sheet if k == 0 else None} for k, (eq, code, note) in enumerate(rows)]}
     return {"problem": problem, "fix": fix, "price": price, "tree": tree,
-            "rule": [{"eq": _math(eq), "code": code, "why": _note(note), "was": False} for eq, code, note in rows]}
+            "rule": [{"eq": _math(eq), "code": code, "why": _note(note), "was": False, "dk": dk} for (eq, code, note), dk in zip(rows, keys)]}
