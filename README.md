@@ -119,9 +119,14 @@ optimizer is about its learning rate. AdamW is shown where its gain is real: on 
 (dashed) tells learning the shape from learning the points by heart.
 
 Every rule is written as equations beside the Python that does each step, the change from the parent marked in both.
-Under each equation, *Where does this come from?* opens its derivation step by step (why the gradient points downhill,
-why momentum is a sum of old slopes, why Adam divides by $1-\beta^t$, why Muon's step is $UV^\top$, why Shampoo uses
-fourth roots) with a picture to keep in mind. That code runs
+Every symbol is coloured the same way everywhere, in maths and in code (the slope $g$, the speed $m$, the size memory $s$,
+the direction $D$, the scale $S$), and pointing at or tapping one opens a card: what it is, its name in the code, its size.
+Under each equation, *Where does this come from?* opens a sheet that walks through the derivation one step at a time
+(why the gradient points downhill, why momentum is a sum of old slopes, why Adam divides by $1-\beta^t$, why Muon's step
+is $UV^\top$, why Shampoo uses fourth roots), with a picture to play with on the key step (the rate and the valley, the
+memory of $\beta$, the bias correction over time, Newton-Schulz pushing singular values to 1), a line to remember, and a
+question to check yourself. Answered questions come back in a small review deck after 1, 3, 7 and 21 days. The
+side-by-side table says in words what each optimizer's $D$ and $S$ do, and what changed. That code runs
 in the editor and trains exactly like the built-in optimizer. **Exercises** use that: start from SGD's code, turn it into Momentum,
 press *Check*, and the page says whether your losses match Momentum's to nine digits or where they part. Momentum, RMSprop and Adam
 also have one step to work out by hand. *Lecture mode* shows one card at a time in large type; the arrow keys walk the tree.

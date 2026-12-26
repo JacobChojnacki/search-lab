@@ -1,7 +1,7 @@
 "use strict";
 /* The family tree of optimizers: who came from whom, what each one changed, and what our own runs say about it. */
 const Tree = (() => {
-  const T = { on: false, open: (k, part) => open(k, part), close, passed: k => remember("ex", k, true), parts: (n, picture) => parts(n, picture), layout, tick: now => tick(now), ruleBox: (rows, label) => ruleBox(rows, label), node: k => by(k), goto: k => { picked = k; location.hash = "#optimizers"; } };
+  const T = { on: false, open: (k, part) => open(k, part), close, passed: k => remember("ex", k, true), parts: (n, picture) => parts(n, picture), layout, tick: now => tick(now), ruleBox: (rows, label, context) => ruleBox(rows, label, context), node: k => by(k), goto: k => { picked = k; location.hash = "#optimizers"; } };
   let picked = "gd", built = false, tab = "overview"; // the card's tab stays when you pick another optimizer, to compare like with like
   const nodes = () => catalog.lineage.nodes, by = k => nodes().find(n => n.key === k);
   const kids = n => nodes().filter(c => c.parents.includes(n.key));
@@ -178,11 +178,12 @@ const Tree = (() => {
         q("1", "Which slope?", ["All examples, or a small random batch."]),
         q("2", "Which way?", ["The slope now, a remembered speed, or a look ahead: the direction ", math(L.glossary.find(x => x[1] === "direction")[0]), "."]),
         q("3", "How far, for each weight?", ["The same for all, scaled by its own history, or equal for every direction of a layer: the scale ", math(L.glossary.find(x => x[1] === "scale")[0]), "."])),
-      el("div", { className: "introrow" }, el("div", { className: "templ" }, el("span", { className: "small", textContent: "The step they all take:" }), math(L.template)),
+      el("div", { className: "introrow" }, Learn.reviewButton(), el("div", { className: "templ" }, el("span", { className: "small", textContent: "The step they all take:" }), math(L.template)),
       el("details", { className: "words" }, el("summary", { textContent: "The words used here, and a word on scale" }),
         el("dl", {}, ...L.glossary.flatMap(([sym, word, meaning]) => [el("dt", {}, math(sym), ` ${word}`), el("dd", { textContent: meaning })])),
         el("p", { className: "scale", textContent: "These networks have 33 to 337 weights. Optimizers such as AdamW and Muon were made for models with millions or billions, where the differences can be larger or smaller than here." }))),
       el("p", { className: "small", id: "tally" }));
+    Learn.decorate(intro);
     tally();
     $("viewtree").onclick = () => view(false); $("viewtable").onclick = () => view(true);
     $("lecture").onclick = () => lecture(!document.body.classList.contains("lecture"));
@@ -399,8 +400,8 @@ const Tree = (() => {
     box.addEventListener("pointerover", ev => { const t = ev.target.closest?.("[data-sym]"); lit(t ? t.dataset.sym : null); });
     box.addEventListener("pointerleave", () => lit(null));
   }
-  function rule(n) { return ruleBox(n.rule, n.code ? "Python, as in the editor" : "Python"); }
-  function ruleBox(rows, label) { // equations on the left, the Python that does each one on the right, a note under both
+  function rule(n) { return ruleBox(n.rule, n.code ? "Python, as in the editor" : "Python", n.title); }
+  function ruleBox(rows, label, context) { // equations on the left, the Python that does each one on the right, a note under both
     const box = el("div", { className: "rule" });
     box.append(el("span", { className: "head", textContent: "Math" }), el("span", { className: "head", textContent: label }));
     const told = new Set(); // each derivation is offered once per box, under the first row that needs it
@@ -416,23 +417,15 @@ const Tree = (() => {
       eq.innerHTML = r.eq; why.innerHTML = (r.was ? "Before: " : "") + r.why; // our own HTML, built from lineage.py
       const c = code(r.code, marks, kind); if (r.was) c.classList.add("was"); if (!r.code) c.classList.add("none");
       box.append(eq, c, why);
-      const d = !r.was && r.dk && !told.has(r.dk) && catalog.lineage.derive?.[r.dk];
-      if (d) { told.add(r.dk); box.append(...derivation(d, why)); }
+      if (!r.was && r.dk && !told.has(r.dk) && catalog.lineage.derive?.[r.dk]) {
+        told.add(r.dk);
+        why.append(el("button", { className: "dbtn", textContent: "Where does this come from?", onclick: () => Learn.open(r.dk, context) }));
+      }
     });
-    tagMath(box); link(box);
+    tagMath(box); link(box); Learn.decorate(box);
     return box;
   }
 
-  function derivation(d, why) { // "Where does this come from?": the steps of the derivation, one line of maths and one of words each
-    const panel = el("div", { className: "derive", hidden: true, role: "region", ariaLabel: "Where this equation comes from" },
-      el("p", { className: "dtitle", innerHTML: d.title }), // our own HTML, built from derive.py
-      el("ol", {}, ...d.steps.map(([eq, note]) => { const li = el("li"), m = el("div", { className: "deq" }), t = el("p"); m.innerHTML = eq; t.innerHTML = note; if (eq) li.append(m); li.append(t); return li; })),
-      el("p", { className: "dpic" }, el("b", { textContent: "Picture it: " }), d.picture));
-    const button = el("button", { className: "dbtn", ariaExpanded: "false", textContent: "Where does this come from?" });
-    button.onclick = () => { const open = panel.hidden; panel.hidden = !open; button.ariaExpanded = String(open); button.textContent = open ? "Hide the derivation" : "Where does this come from?"; };
-    why.append(button);
-    return [panel];
-  }
   function pick(key, tapped) {
     picked = key; const n = by(key), ev = evidence(n), box = $("node"), v = by(n.versus); mark(); strip(); save();
     if (!$("treetable").hidden) view(false);
@@ -465,7 +458,7 @@ const Tree = (() => {
         el("p", { className: "small template" }, "Every optimizer steps ", math(catalog.lineage.template), n.parents.length ? ". Marked in both columns:" : ". This one sets the direction and the scale."),
         ...(n.parents.length ? [el("p", { className: "small template" }, swatch("old", "before"), " → ", swatch("new", `what ${n.title} does instead`))] : []),
         rule(n),
-        el("p", { className: "small", textContent: "Point at a symbol to see it in both columns." }),
+        el("p", { className: "small", textContent: "Point at or tap a symbol to see what it is: it lights up in both columns." }),
         ...(n.key === "muon" || n.key === "shampoo" ? spectrumChart() : [])), wholeCode]],
       ["practice", "Practice", [...byHand(n), ...exercise(n)]],
       ["tune", "Learning rate", [...(bench?.sweep ? [section("How touchy is the learning rate?", ...sweep(n))] : []), ...rangeTest(n), ...sharpChart(n)]],
@@ -493,25 +486,32 @@ const Tree = (() => {
         ...(n.parents.length || kids(n).length ? [el("p", { className: "links" }, ...(n.parents.length ? ["Comes from ", ...n.parents.map(link)] : []), ...(kids(n).length ? [n.parents.length ? " · Led to " : "Led to ", ...kids(n).map(c => link(c.key))] : []))] : [])),
       bar, ...panes);
     go(tab);
-    held = false; play(n);
+    Learn.decorate(box); held = false; play(n);
     if (tapped && $("treemap").classList.contains("list") && box.getBoundingClientRect().top < 0) box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   }
   const math = html => { const s = el("span", { className: "mathin" }); s.innerHTML = html; return s; }; // our own MathML, from lineage.py
 
   /* ---- the same eleven side by side: which slope, which direction, what scale, what it remembers, the one change ---- */
-  function table() {
-    const head = ["Optimizer", "Slope from", "Direction D", "Scale S", "Memory per weight", "State, 30M weights", "The one change in code"];
+  function table() { // the same optimizers side by side, each answer in symbols and in words
+    const head = ["Optimizer", "Slope measured on", "Which way: D", "How far: S", "Remembers", "What changed"];
     const t = el("table", { className: "compare" }, el("thead", {}, el("tr", {}, ...head.map(h => el("th", { textContent: h })))));
-    const body = el("tbody");
+    const body = el("tbody"), both = (html, words) => { const td = el("td", { className: "both" }), m = el("div", { className: "m" }); m.innerHTML = html; td.append(m, el("div", { className: "w", textContent: words })); return td; };
     for (const n of nodes().slice().sort((a, b) => a.year - b.year)) {
       const tr = el("tr", { tabIndex: 0, onclick: () => pick(n.key, true), onkeydown: e => { if (e.key === "Enter") pick(n.key, true); } });
-      const cell = html => { const td = el("td"); td.innerHTML = html; return td; };
-      const change = n.change ? el("td", { className: "change" }, el("code", { className: "tok-old", textContent: n.change[0] }), el("span", { textContent: " → " }), el("code", { className: "tok-new", textContent: n.change[1] })) : el("td", { textContent: "the start" });
-      tr.append(el("th", {}, el("b", { textContent: n.title }), el("span", { textContent: ` ${n.year}` })), el("td", { textContent: n.table.slope }), cell(n.table.D), cell(n.table.S), el("td", { textContent: n.table.memory }), el("td", { className: "num", textContent: n.state == null ? "varies" : `${n.state * 120} MB` }), change);
+      const change = el("td", { className: "change" }, el("p", { textContent: n.words.change }), ...(n.change ? [el("div", { className: "codechange" }, el("code", { className: "tok-old", textContent: n.change[0] }), el("span", { textContent: " → " }), el("code", { className: "tok-new", textContent: n.change[1] }))] : []));
+      tr.append(el("th", {}, el("b", { textContent: n.title }), el("span", { textContent: String(n.year) })), el("td", { textContent: n.table.slope }), both(n.table.D, n.words.D), both(n.table.S, n.words.S),
+        el("td", {}, el("div", { textContent: n.table.memory }), el("div", { className: "w num", textContent: n.state == null ? "varies with the layers" : `${n.state * 120} MB for 30M weights` })), change);
       body.append(tr);
     }
     t.append(body);
-    $("treetable").replaceChildren(el("div", { className: "tablehead" }, el("p", { className: "small", textContent: `Read down a column to see one question answered ${nodes().length} ways. Click a row for its card.` }), el("button", { textContent: "Print this table", onclick: () => print() })), el("div", { className: "scroll" }, t));
+    const key = el("div", { className: "tablekey" },
+      el("p", {}, "Every optimizer takes the same step ", math(catalog.lineage.template), ". It only chooses two things for each weight:"),
+      el("div", { className: "keyrow" },
+        el("div", {}, el("b", {}, math('<math><mi>D</mi></math>'), " which way"), el("span", { textContent: "the slope now (g), a remembered speed (m), or only its sign" })),
+        el("div", {}, el("b", {}, math('<math><mi>S</mi></math>'), " how far"), el("span", { textContent: "1 for everyone, or each weight's own history of slopes (√s), so loud weights step short" }))),
+      el("p", { className: "small", textContent: `Read down a column to see one question answered ${nodes().length} ways. Point at a symbol to see what it is; click a row for its card.` }));
+    $("treetable").replaceChildren(el("div", { className: "tablehead" }, key, el("button", { textContent: "Print this table", onclick: () => print() })), el("div", { className: "scroll" }, t));
+    Learn.decorate($("treetable"));
   }
   function lecture(on) {
     document.body.classList.toggle("lecture", on); $("lecture").ariaPressed = String(on); $("lecture").textContent = on ? "← → next card · Esc to leave" : "Lecture mode";

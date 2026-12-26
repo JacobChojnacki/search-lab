@@ -83,10 +83,17 @@ def test_cards_have_tabs_with_their_own_links(site, browser):
     page.click("#tab-code")
     assert "torch.optim.SGD" in page.inner_text(".torch")
     page.click("#tab-rule")
-    button = page.locator("#pane-rule .dbtn").first
-    assert not page.is_visible("#pane-rule .derive")
-    button.click()
-    assert page.is_visible("#pane-rule .derive") and "speed" in page.inner_text("#pane-rule .derive .dtitle")
+    page.locator("#pane-rule mi.symbol").first.hover()
+    page.wait_for_selector(".symtip:not([hidden])")  # every symbol says what it is
+    page.locator("#pane-rule .dbtn").first.click()
+    page.wait_for_selector("dialog.sheet[open]")
+    assert "speed" in page.inner_text(".sheet h3") and page.locator(".sheet .castchip").count() >= 2
+    while page.inner_text(".sheet .next") != "Done":  # step by step, then a question
+        page.click(".sheet .next")
+    page.click(".sheet .opt >> nth=0")
+    assert page.locator(".sheet .opt.right").count() == 1 and page.inner_text(".sheet .verdict")
+    page.keyboard.press("Escape")
+    assert not page.is_visible("dialog.sheet") and page.is_visible(".reviewbtn")  # the question is now in the review deck
     assert page.errors == []
 
 

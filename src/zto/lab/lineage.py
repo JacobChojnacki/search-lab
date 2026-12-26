@@ -432,11 +432,22 @@ GLOSSARY = [("w", "weight", "one number of the network; training changes them"),
             ("D", "direction", "which way to step"),
             ("S", "scale", "what each weight's step is divided by")]
 
-from zto.lab.derive import DERIVATIONS, key_of  # noqa: E402  (it needs nothing from here)
+from zto.lab.derive import CAST_MEANING, DERIVATIONS, EXTRA, SYMBOLS, WORDS, key_of  # noqa: E402  (they need nothing from here)
 
-# where each equation comes from, as MathML and HTML: the cards open these under a row
-DERIVE = {k: {"title": _note(d["title"]), "picture": d["picture"], "steps": [[_math(eq) if eq else "", _note(text)] for eq, text in d["steps"]]}
-          for k, d in DERIVATIONS.items()}
+
+def _derivation(k, d):
+    """One derivation as the page draws it: MathML and HTML, its cast of symbols, a line to remember, a question."""
+    x = EXTRA[k]
+    q, options, right, why = x["quiz"]
+    return {"title": _note(d["title"]), "picture": d["picture"], "hook": x["hook"],
+            "steps": [[_math(eq) if eq else "", _note(text)] for eq, text in d["steps"]],
+            "cast": [[c, *(CAST_MEANING.get((k, c)) or SYMBOLS[c])] for c in x["cast"]],
+            "quiz": {"q": _note(q), "options": [_note(o) for o in options], "answer": right, "why": _note(why)},
+            "viz": list(x["viz"]) if "viz" in x else None}
+
+
+# where each equation comes from: the cards open these from a row
+DERIVE = {k: _derivation(k, d) for k, d in DERIVATIONS.items()}
 
 for _n in NODES:
     _w = WHY[_n["key"]]
@@ -446,6 +457,7 @@ for _n in NODES:
                      "dk": key_of(r[0])} for r in _w["rule"]])
     _n["table"]["D"], _n["table"]["S"] = _math(_n["table"]["D"]), _math(_n["table"]["S"])
     _n["myth"] = MYTHS.get(_n["key"])
+    _n["words"] = dict(zip(("D", "S", "change"), WORDS[_n["key"]]))
     _n["torch"], _n["state"], _n["torch_note"] = TORCH[_n["key"]]
     _hand = _by_hand(_n["key"])
     if _hand:

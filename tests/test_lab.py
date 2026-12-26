@@ -649,4 +649,7 @@ def test_every_equation_says_where_it_comes_from():
         for r in n["rule"]:
             assert r["dk"] or "as in" in r["why"], (n["key"], r["eq"][:60])
     for d in DERIVE.values():
-        assert d["title"] and d["picture"] and len(d["steps"]) >= 2 and all(note for _, note in d["steps"])
+        assert d["title"] and d["picture"] and d["hook"] and len(d["steps"]) >= 2 and all(note for _, note in d["steps"])
+        assert len(d["quiz"]["options"]) == 3 and d["quiz"]["why"] and all(len(c) == 5 for c in d["cast"])
+        assert d["viz"] is None or d["viz"][1] < len(d["steps"])
+    assert all(set(n["words"]) == {"D", "S", "change"} for n in NODES)

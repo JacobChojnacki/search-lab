@@ -154,8 +154,8 @@ function guide() {
       el("dt", { textContent: "Price" }), el("dd", { textContent: g.price }))]),
     el("h4", { textContent: "The rule" }),
     ...(from ? [el("p", { className: "small" }, el("span", { className: "key old", textContent: `what ${from} did` }), " → ", el("span", { className: "key new", textContent: `what ${m.title} does instead` }))] : []),
-    Tree.ruleBox(g.rule, net ? "Python, as in the editor" : g.tree ? "Python, as in the editor (x for w)" : "Python sketch: the core lines"),
-    el("p", { className: "small", textContent: "Point at a symbol to see it in both columns." }),
+    Tree.ruleBox(g.rule, net ? "Python, as in the editor" : g.tree ? "Python, as in the editor (x for w)" : "Python sketch: the core lines", m.title),
+    el("p", { className: "small", textContent: "Point at or tap a symbol to see what it is: it lights up in both columns." }),
     ...(g.tree ? [el("p", {}, el("button", { textContent: `Where ${Tree.node(g.tree).title} comes from, and what it fixed`, onclick: () => Tree.goto(g.tree) }))] : []));
 }
 function knobs(i) {

@@ -580,17 +580,87 @@ body.pyloading>header::after{content:"";position:absolute;left:0;right:0;bottom:
 .panel .how .short{display:none}
 @media(max-width:640px){.panel .guidebtn{display:none}.panel .note:not(.over){display:none}.panel .how .long{display:none}.panel .how .short{display:inline}.panel .now{font-size:15px}}
 
-/* where an equation comes from: a panel that opens under its row */
-.rule .why{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
-.dbtn{min-height:0;padding:2px 0;border:0;background:none;font-size:13px;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer;margin-left:auto}
-.dbtn[aria-expanded=true]{color:var(--soft)}
-.derive{grid-column:1/-1;background:var(--bg);border-left:3px solid var(--ink);border-radius:0 var(--r) var(--r) 0;padding:12px 16px 14px;margin:2px 0 10px;display:grid;gap:8px}
-.derive[hidden]{display:none}
-.derive .dtitle{font-weight:600;font-size:15px}
-.derive ol{margin:0;padding:0;list-style:none;counter-reset:step;display:grid;gap:10px}
-.derive li{counter-increment:step;display:grid;grid-template-columns:22px minmax(0,1fr);column-gap:10px;align-items:start}
-.derive li::before{content:counter(step);grid-row:1/span 2;width:22px;height:22px;border-radius:50%;background:var(--plane);display:grid;place-items:center;font-size:12px;font-weight:600;margin-top:2px}
-.derive .deq{overflow-x:auto;white-space:nowrap;line-height:1.3}.derive .deq math{font-size:18px}
-.derive li p{grid-column:2;font-size:14px;line-height:1.5;color:var(--ink);margin:0}.derive li p math{font-size:15px}
-.derive .dpic{font-size:14px;color:var(--soft);font-style:italic}.derive .dpic b{font-style:normal;color:var(--ink)}
-@media(max-width:640px){.dbtn{margin-left:0}.derive{padding:10px 12px}.derive .deq math{font-size:16px}}
+/* symbols: six concepts keep one colour everywhere, in maths and in code (dual coding); every symbol opens a card */
+:root{--sy-g:light-dark(#d9480f,#ff8a5c);--sy-m:light-dark(#6741d9,#b197fc);--sy-s:light-dark(#0b7285,#4fd1e0);--sy-d:light-dark(#2b8a3e,#69db7c);--sy-S:light-dark(#c2255c,#f783ac);--sy-w:var(--ink)}
+.sym-g{color:var(--sy-g)}.sym-m{color:var(--sy-m)}.sym-s{color:var(--sy-s)}.sym-d{color:var(--sy-d)}.sym-S{color:var(--sy-S)}
+mi.symbol,mo.symbol,.line .symbol{cursor:help;text-decoration:underline dotted color-mix(in oklab,currentColor 55%,transparent);text-underline-offset:3px;text-decoration-thickness:1.5px}
+mi.symbol:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:2px}
+.symtip{position:fixed;z-index:60;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:10px;padding:12px 14px;box-shadow:0 12px 32px rgb(0 0 0/.18),0 2px 6px rgb(0 0 0/.08);font-size:14px;line-height:1.45;animation:pop .14s ease-out}
+.symtip::before{content:"";position:absolute;top:-6px;left:calc(var(--arrow) - 6px);width:10px;height:10px;background:var(--bg);border-left:1px solid var(--rule);border-top:1px solid var(--rule);transform:rotate(45deg)}
+.symtip.above::before{top:auto;bottom:-6px;transform:rotate(225deg)}
+.symtip[hidden]{display:none}.symtip p{margin:6px 0 8px}
+.tiphead{display:flex;align-items:baseline;gap:10px}.tipsym{font:italic 28px/1 "Times New Roman",serif;min-width:20px}.tiphead b{font-size:15px}
+.symtip dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:13px}.symtip dt{color:var(--soft)}.symtip dd{margin:0}.symtip code{font-size:12.5px}
+@keyframes pop{from{opacity:0;transform:translateY(-3px) scale(.98)}}
+
+/* where an equation comes from: a sheet that slides in, one step at a time */
+.dbtn{min-height:0;margin-left:auto;padding:3px 10px 3px 8px;border:1px solid color-mix(in oklab,var(--ink) 25%,transparent);border-radius:999px;background:var(--bg);font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.dbtn::before{content:"?";display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:11px}
+.dbtn:hover{border-color:var(--ink);transform:translateY(-1px)}
+.sheet{position:fixed;inset:0 0 0 auto;margin:0;height:100dvh;max-height:none;width:min(620px,100vw);max-width:100vw;padding:0;border:0;border-left:1px solid var(--rule);background:var(--bg);color:var(--ink);display:none;grid-template-rows:auto auto auto minmax(0,1fr) auto;box-shadow:-24px 0 60px rgb(0 0 0/.18)}
+.sheet[open]{display:grid;animation:slidein .28s cubic-bezier(.2,.8,.2,1)}
+.sheet::backdrop{background:rgb(10 10 10/.35);backdrop-filter:blur(2px);animation:fade .28s}
+@keyframes slidein{from{transform:translateX(40px);opacity:0}}@keyframes fade{from{opacity:0}}
+.sheet>header{display:flex;justify-content:space-between;gap:12px;align-items:start;padding:20px 24px 10px;border:0}
+.sheet .kicker{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--soft);margin:0 0 4px}
+.sheet h3{margin:0;font-size:24px;line-height:1.2;letter-spacing:-.01em}.sheet h3 math{font-size:1em}
+.sheet .x{min-height:36px;width:36px;padding:0;border-radius:50%;font-size:22px;line-height:1;flex:none}
+.cast{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:4px 24px 12px}
+.castlabel{font-size:12px;color:var(--soft);margin-right:4px}
+.castchip{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:2px 12px 2px 8px;border-radius:999px;font-size:13px;background:var(--plane);border-color:transparent}
+.castsym math{font-size:18px}.castchip:hover{border-color:var(--ink)}
+.progress{display:flex;gap:4px;padding:0 24px 14px}
+.progress button{flex:1;min-height:6px;height:6px;padding:0;border:0;border-radius:3px;background:var(--plane);cursor:pointer;transition:background .2s}
+.progress button.done{background:color-mix(in oklab,var(--ink) 45%,transparent)}.progress button.now{background:var(--ink)}
+.sheet .stage{overflow:auto;padding:4px 24px 24px;display:grid;gap:28px;align-content:start;overscroll-behavior:contain}
+.page{display:grid;gap:14px}.page.in{animation:stepin .32s cubic-bezier(.2,.8,.2,1)}
+@keyframes stepin{from{opacity:0;transform:translateY(8px)}}
+.stepno{font-size:13px;font-weight:600;color:var(--soft);margin:0}
+.bigeq{padding:22px 18px;border-radius:14px;background:var(--plane);overflow-x:auto;text-align:center;line-height:1.4}.bigeq math{font-size:28px}
+.page .note{font-size:17px;line-height:1.6;margin:0}.page .note math{font-size:1.05em}
+.viz{margin:0;display:grid;gap:10px;padding:14px;border:1px solid var(--rule);border-radius:14px}
+.viz canvas{width:100%;display:block}
+.vizctl{display:grid;grid-template-columns:auto minmax(0,1fr) 3.5em;gap:6px 12px;align-items:center;font-size:14px}
+.vizctl label{color:var(--soft)}.vizctl output{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+.vizctl .seg{grid-column:1/-1}.vizctl .seg button{min-height:36px}
+.viz figcaption{font-size:14px;line-height:1.5;color:var(--ink);background:var(--accent-soft);border-radius:8px;padding:8px 12px}
+.endpage .keep{display:grid;gap:10px}
+.label{display:block;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--soft);margin-bottom:4px}
+.pic,.hook{margin:0;padding:14px 16px;border-radius:12px}
+.pic{background:var(--plane);font-size:16px;font-style:italic}.pic .label{font-style:normal}
+.hook{font-size:20px;font-weight:600;line-height:1.35;border:2px solid var(--ink)}
+.quiz{display:grid;gap:10px;padding:16px;border-radius:14px;border:1px solid var(--rule)}
+.quiz .q{margin:0;font-size:17px;line-height:1.5;font-weight:500}
+.opts{display:grid;gap:8px}
+.opt{text-align:left;min-height:48px;padding:8px 14px;font-size:15px;border-radius:10px;transition:transform .12s,border-color .12s,background .2s}
+.opt:hover:not([disabled]){border-color:var(--ink);transform:translateX(2px)}
+.opt.right{border-color:var(--sy-d);background:color-mix(in oklab,var(--sy-d) 14%,var(--bg));color:var(--ink)}
+.opt.wrong{border-color:var(--sy-g);background:color-mix(in oklab,var(--sy-g) 12%,var(--bg));animation:shake .3s}
+.opt[disabled]{cursor:default;opacity:1;color:var(--ink)}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+.verdict{font-size:15px;line-height:1.5}.verdict:empty{display:none}
+.sheet footer{display:flex;align-items:center;gap:10px;padding:12px 24px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--rule)}
+.sheet footer .count{font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+.sheet footer .next{margin-left:auto;min-width:130px}.sheet footer .whole{min-height:40px;font-size:14px}
+.sheet .done .big{font-size:28px;font-weight:600;margin:0}
+.reviewbtn{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:0 14px;min-height:40px}
+.reviewbtn b{font-size:13px;padding:2px 8px;border-radius:999px;background:var(--plane)}.reviewbtn.due b{background:var(--go);color:#111110}
+@media(max-width:640px){
+  .sheet{inset:auto 0 0 0;width:100vw;height:92dvh;border-left:0;border-top:1px solid var(--rule);border-radius:18px 18px 0 0;box-shadow:0 -12px 40px rgb(0 0 0/.25)}
+  .sheet[open]{animation:slideup .3s cubic-bezier(.2,.8,.2,1)}
+  @keyframes slideup{from{transform:translateY(60px);opacity:0}}
+  .sheet>header,.cast,.progress,.sheet .stage,.sheet footer{padding-left:16px;padding-right:16px}
+  .bigeq math{font-size:22px}.page .note{font-size:16px}.hook{font-size:18px}
+  .dbtn{margin-left:0}
+}
+@media (prefers-reduced-motion:reduce){.sheet[open],.page.in,.symtip{animation:none}}
+
+/* the side-by-side table, in words */
+.tablekey{display:grid;gap:10px;max-width:900px}.tablekey>p{margin:0}
+.keyrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.keyrow>div{display:grid;gap:2px;padding:10px 14px;border:1px solid var(--rule);border-radius:var(--r)}
+.keyrow b{font-size:16px}.keyrow b math{font-size:20px}.keyrow span{color:var(--soft);font-size:14px}
+.compare td.both .m{font-size:17px}.compare .w{font-size:13px;color:var(--soft);line-height:1.35;margin-top:2px;max-width:26ch}
+.compare td.change p{margin:0 0 6px;max-width:34ch;line-height:1.4}.compare td.change .codechange{font-size:12px;opacity:.8}
+.compare th span{display:block;color:var(--soft);font-weight:400;font-size:13px}
+@media(max-width:760px){.keyrow{grid-template-columns:minmax(0,1fr)}}
