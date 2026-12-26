@@ -432,11 +432,18 @@ GLOSSARY = [("w", "weight", "one number of the network; training changes them"),
             ("D", "direction", "which way to step"),
             ("S", "scale", "what each weight's step is divided by")]
 
+from zto.lab.derive import DERIVATIONS, key_of  # noqa: E402  (it needs nothing from here)
+
+# where each equation comes from, as MathML and HTML: the cards open these under a row
+DERIVE = {k: {"title": _note(d["title"]), "picture": d["picture"], "steps": [[_math(eq) if eq else "", _note(text)] for eq, text in d["steps"]]}
+          for k, d in DERIVATIONS.items()}
+
 for _n in NODES:
     _w = WHY[_n["key"]]
     _n.update(problem=_w["problem"], fix=_w["fix"], price=_w["price"], note=_w.get("note"), picture=_w["picture"],
               table=dict(zip(("slope", "D", "S", "memory"), _w["table"])), change=_w["change"],
-              rule=[{"eq": _math(r[0], "old" if len(r) > 3 else "new"), "code": r[1], "why": _note(r[2]), "was": len(r) > 3} for r in _w["rule"]])
+              rule=[{"eq": _math(r[0], "old" if len(r) > 3 else "new"), "code": r[1], "why": _note(r[2]), "was": len(r) > 3,
+                     "dk": key_of(r[0])} for r in _w["rule"]])
     _n["table"]["D"], _n["table"]["S"] = _math(_n["table"]["D"]), _math(_n["table"]["S"])
     _n["myth"] = MYTHS.get(_n["key"])
     _n["torch"], _n["state"], _n["torch_note"] = TORCH[_n["key"]]

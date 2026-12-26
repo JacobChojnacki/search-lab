@@ -403,6 +403,7 @@ const Tree = (() => {
   function ruleBox(rows, label) { // equations on the left, the Python that does each one on the right, a note under both
     const box = el("div", { className: "rule" });
     box.append(el("span", { className: "head", textContent: "Math" }), el("span", { className: "head", textContent: label }));
+    const told = new Set(); // each derivation is offered once per box, under the first row that needs it
     rows.forEach((r, k) => {
       const prev = rows[k - 1], next = rows[k + 1], was = r.was ? " was" : "";
       let marks = null, kind = r.was ? "tok-old" : "tok-new";
@@ -415,11 +416,23 @@ const Tree = (() => {
       eq.innerHTML = r.eq; why.innerHTML = (r.was ? "Before: " : "") + r.why; // our own HTML, built from lineage.py
       const c = code(r.code, marks, kind); if (r.was) c.classList.add("was"); if (!r.code) c.classList.add("none");
       box.append(eq, c, why);
+      const d = !r.was && r.dk && !told.has(r.dk) && catalog.lineage.derive?.[r.dk];
+      if (d) { told.add(r.dk); box.append(...derivation(d, why)); }
     });
     tagMath(box); link(box);
     return box;
   }
 
+  function derivation(d, why) { // "Where does this come from?": the steps of the derivation, one line of maths and one of words each
+    const panel = el("div", { className: "derive", hidden: true, role: "region", ariaLabel: "Where this equation comes from" },
+      el("p", { className: "dtitle", innerHTML: d.title }), // our own HTML, built from derive.py
+      el("ol", {}, ...d.steps.map(([eq, note]) => { const li = el("li"), m = el("div", { className: "deq" }), t = el("p"); m.innerHTML = eq; t.innerHTML = note; if (eq) li.append(m); li.append(t); return li; })),
+      el("p", { className: "dpic" }, el("b", { textContent: "Picture it: " }), d.picture));
+    const button = el("button", { className: "dbtn", ariaExpanded: "false", textContent: "Where does this come from?" });
+    button.onclick = () => { const open = panel.hidden; panel.hidden = !open; button.ariaExpanded = String(open); button.textContent = open ? "Hide the derivation" : "Where does this come from?"; };
+    why.append(button);
+    return [panel];
+  }
   function pick(key, tapped) {
     picked = key; const n = by(key), ev = evidence(n), box = $("node"), v = by(n.versus); mark(); strip(); save();
     if (!$("treetable").hidden) view(false);

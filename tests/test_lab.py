@@ -637,3 +637,16 @@ def test_every_card_has_pytorch_and_gd_has_its_edge_of_stability():
         top = max(r[2] for r in rows)
         assert top > 2 / float(rate)  # it climbs past the line once, then is held near or below it
         assert rows[-1][2] < 1.2 * 2 / float(rate)
+
+
+def test_every_equation_says_where_it_comes_from():
+    from zto.lab.derive import DERIVATIONS, FROM
+    from zto.lab.lineage import DERIVE, NODES, WHY
+    rows = [r[0].replace("[[", "").replace("]]", "") for w in WHY.values() for r in w["rule"]]
+    assert set(rows) == set(FROM)  # a new equation needs its derivation, or an explicit None
+    assert set(FROM.values()) - {None} == set(DERIVATIONS)  # and no derivation is left unused
+    for n in NODES:
+        for r in n["rule"]:
+            assert r["dk"] or "as in" in r["why"], (n["key"], r["eq"][:60])
+    for d in DERIVE.values():
+        assert d["title"] and d["picture"] and len(d["steps"]) >= 2 and all(note for _, note in d["steps"])

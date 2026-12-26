@@ -118,7 +118,10 @@ whether you were right. The loss curve shows the middle half of 20 runs, not one
 optimizer is about its learning rate. AdamW is shown where its gain is real: on thirty noisy points, where the loss on held-out points
 (dashed) tells learning the shape from learning the points by heart.
 
-Every rule is written as equations beside the Python that does each step, the change from the parent marked in both. That code runs
+Every rule is written as equations beside the Python that does each step, the change from the parent marked in both.
+Under each equation, *Where does this come from?* opens its derivation step by step (why the gradient points downhill,
+why momentum is a sum of old slopes, why Adam divides by $1-\beta^t$, why Muon's step is $UV^\top$, why Shampoo uses
+fourth roots) with a picture to keep in mind. That code runs
 in the editor and trains exactly like the built-in optimizer. **Exercises** use that: start from SGD's code, turn it into Momentum,
 press *Check*, and the page says whether your losses match Momentum's to nine digits or where they part. Momentum, RMSprop and Adam
 also have one step to work out by hand. *Lecture mode* shows one card at a time in large type; the arrow keys walk the tree.

@@ -82,6 +82,11 @@ def test_cards_have_tabs_with_their_own_links(site, browser):
     assert page.evaluate("location.hash") == "#optimizers/momentum/practice"  # the tab stays, to compare like with like
     page.click("#tab-code")
     assert "torch.optim.SGD" in page.inner_text(".torch")
+    page.click("#tab-rule")
+    button = page.locator("#pane-rule .dbtn").first
+    assert not page.is_visible("#pane-rule .derive")
+    button.click()
+    assert page.is_visible("#pane-rule .derive") and "speed" in page.inner_text("#pane-rule .derive .dtitle")
     assert page.errors == []
 
 
