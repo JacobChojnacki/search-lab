@@ -103,7 +103,13 @@ class Network(Problem):
 
     def _loss_of(self, layers, inputs, labels):
         try:
-            zs = [self._forward(layers, p)[1] for p in inputs]
+            return self._loss_from([self._forward(layers, p)[1] for p in inputs], labels)
+        except (OverflowError, ValueError):
+            return 1e12
+
+    def _loss_from(self, zs, labels):
+        """The loss, given the network's numbers before the sigmoid."""
+        try:
             if self.loss == "dice":
                 return _soft_dice(zs, labels)
             if self.loss == "dice + cross-entropy":  # as nnU-Net trains
@@ -122,13 +128,18 @@ class Network(Problem):
         layers = self._layers(x)
         return [self._forward(layers, p)[1] for p in (self.test_inputs if held else self.inputs)]
 
-    def report(self, x):
+    def held_out(self, x, calibrate=True):
+        """The loss on the held-out points and, for problems that measure, the report: one pass through the network."""
+        zs = self.outputs(x, True)
+        return self._loss_from(zs, [p[2] for p in self.test]), (self.report(x, zs, calibrate) if self.measures else None)
+
+    def report(self, x, zs=None, calibrate=True):
         """Dice and recall of the decision (output above one half), and how well the stated probabilities hold, on the
         held-out points if there are any: ten bins of [confidence, share right, count], the expected calibration error, the
         temperature that would fix it best and the error after it (Guo et al. 2017)."""
         held = bool(self.test)
         labels = [p[2] for p in self.test] if held else self.labels
-        zs = self.outputs(x, held)
+        zs = zs if zs is not None else self.outputs(x, held)
         said = [z > 0 for z in zs]
         hits = sum(a and t for a, t in zip(said, labels))
         dice = 2 * hits / max(1, sum(said) + sum(labels))
@@ -149,9 +160,12 @@ class Network(Problem):
             return sum(abs(c - a) * n for c, a, n in rows) / len(zs)
 
         now = bins(1.0)
-        best = min((math.exp(-1.5 + 3 * k / 30) for k in range(31)), key=lambda temp: error(bins(temp)))
-        return {"dice": round(dice, 3), "recall": round(recall, 3), "bins": [[round(c, 3), round(a, 3), n] for c, a, n in now],
-                "ece": round(error(now), 4), "temp": round(best, 3), "eceT": round(error(bins(best)), 4)}
+        out = {"dice": round(dice, 3), "recall": round(recall, 3), "found": hits, "of": sum(labels), "bins": [[round(c, 3), round(a, 3), n] for c, a, n in now],
+               "ece": round(error(now), 4)}
+        if calibrate:  # the search over temperatures costs 31 passes over the bins: only near the end of a training
+            best = min((math.exp(-1.5 + 3 * k / 30) for k in range(31)), key=lambda temp: error(bins(temp)))
+            out |= {"temp": round(best, 3), "eceT": round(error(bins(best)), 4)}
+        return out
 
     def test_cost(self, x):
         """The loss on the held-out points."""
@@ -297,17 +311,24 @@ def island(n=140, seed=3, noise=0.06, test=True, **more) -> Network:
 # ---- points like medical data: what goes wrong with real labels and real scanners ----
 
 
-def lesion(n=320, seed=11, share=0.04, test=True, **more) -> Network:
-    """A small round lesion in a field of healthy tissue: about one point in 25 is positive, as with lesion voxels."""
-    rng, points, k = random.Random(seed), [], round(n * share)
+def _lesion_points(n, seed, share):
+    rng, points, k, yes = random.Random(seed), [], round(n * share), 0
     centre, radius = (0.35, -0.2), 0.23
     while len(points) < n:
         x, y = rng.uniform(-1, 1), rng.uniform(-1, 1)
         inside = math.hypot(x - centre[0], y - centre[1]) < radius
-        if inside and sum(p[2] for p in points) < k or not inside and len(points) - sum(p[2] for p in points) < n - k:
+        if inside and yes < k or not inside and len(points) - yes < n - k:
             points.append((x, y, int(inside)))
-    held = lesion(n=max(n, 400), seed=seed + 100, share=share, test=False, **more).points if test else None
-    return Network(_place(points), **{"title": "Small lesion", "hint": "Only one point in 25 is positive. A network that says “healthy” everywhere is 96% right and useless: watch Dice and recall, not the loss.",
+            yes += inside
+    return _place(points)
+
+
+def lesion(n=320, seed=11, share=0.04, test=True, **more) -> Network:
+    """A small round lesion in a field of healthy tissue: about one point in 25 is positive, as with lesion voxels. The
+    held-out set is larger (1,000 points, 40 positive) so that Dice and recall move in steps of a few per cent, not 6."""
+    points = _lesion_points(n, seed, share)
+    held = _lesion_points(1000, seed + 100, share) if test else None
+    return Network(points, **{"title": "Small lesion", "hint": "Only one point in 25 is positive. A network that says “healthy” everywhere is 96% right and useless: watch Dice and recall, not the loss.",
                                       "measures": True, **more, "test": held})
 
 

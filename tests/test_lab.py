@@ -600,15 +600,19 @@ def test_medical_problems_report_dice_and_calibration(name):
     assert net.measures and net.test and from_spec(net.spec()).test == net.test
     assert from_spec(net.spec()).loss == net.loss
     run = solve(net, "adam", budget=1500, seed=0)
-    report = [f["m"] for f in run["frames"] if "m" in f][-1]
-    assert set(report) == {"dice", "recall", "bins", "ece", "temp", "eceT"} and len(report["bins"]) == 10
-    assert 0 <= report["dice"] <= 1 and 0 <= report["recall"] <= 1 and report["eceT"] <= report["ece"] + 1e-9
+    reports = [f["m"] for f in run["frames"] if "m" in f]
+    report = reports[-1]
+    assert set(report) == {"dice", "recall", "found", "of", "bins", "ece", "temp", "eceT"} and len(report["bins"]) == 10
+    assert 0 <= report["dice"] <= 1 and report["recall"] == pytest.approx(report["found"] / report["of"], abs=1e-3)
+    assert report["eceT"] <= report["ece"] + 1e-9
+    assert "temp" not in reports[0]  # the temperature is fitted only near the end
 
 
 def test_the_lesion_is_rare_and_the_cancer_data_is_real():
     from zto.lab.wdbc import POINTS
     lesion = load("lesion")
     assert 0.03 < sum(p[2] for p in lesion.points) / len(lesion.points) < 0.05
+    assert len(lesion.test) == 1000 and sum(p[2] for p in lesion.test) == 40
     assert len(POINTS) == 569 and sum(p[2] for p in POINTS) == 212
     cancer = load("cancer")
     assert len(cancer.points) + len(cancer.test) == 569

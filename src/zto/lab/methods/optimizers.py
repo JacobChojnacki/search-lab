@@ -367,9 +367,12 @@ def measure(problem, run, x, first, move, note):
     nor pays for it."""
     cost = problem.cost(x)
     run.offer(x, cost)
-    held = {"t": float(f"{problem.test_cost(x):.4g}")} if problem.test else {}
-    if getattr(problem, "measures", False):
-        held["m"] = problem.report(x)
+    held = {}
+    if problem.test:  # one pass over the held-out points gives both their loss and, where measured, Dice and calibration
+        loss, report = problem.held_out(x, calibrate=run.progress > 0.85)
+        held["t"] = float(f"{loss:.4g}")
+        if report:
+            held["m"] = report
     run.frame(x, cost, note, force=True, u=move and problem.per_layer(move), d=float(f"{math.dist(x, first):.4g}"), h=float(f"{cost:.4g}"),
               ok=round(problem.right(x), 3), **held)
 

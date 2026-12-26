@@ -134,9 +134,10 @@
   </section>
 
   <section class="averages" id="averages" hidden>
-    <h2 id="avt"></h2>
+    <details id="avbox"><summary><h2 id="avt"></h2><span class="small">Averages over many runs, from the benchmark</span></summary>
     <p id="avs"></p>
     <div class="avgrid"><div class="scroll"><table id="matrix"></table></div><figure id="dimfig"><figcaption><b>Gradients pay off as dimensions grow</b><span>Evaluations to reach the bottom of the narrow bowl. A gradient is counted as 4 evaluations in any dimension, as with backpropagation. Median of 5 runs; a line ends where the method no longer gets there within 100,000.</span></figcaption><svg id="chart3" role="img"></svg></figure></div>
+    </details>
   </section>
 </main>
 <div id="tip" hidden></div>

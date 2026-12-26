@@ -80,6 +80,7 @@ sees, the **Dice** score and **recall** of the positive class, and a **calibrati
 right 90% of the time? The chart gives the calibration error (ECE) as it is and after temperature scaling.
 
 * **Small lesion:** one point in 25 is positive, as with lesion voxels. A network that says "healthy" everywhere is 96% right.
+  The held-out set has 1,000 points, 40 of them positive, and the panels say how many of the 40 were found.
   Under *Your problem* the loss can be cross-entropy, focal, Dice alone, or Dice + cross-entropy. Dice alone got stuck at
   "healthy everywhere" with all four optimizers here: its slope vanishes once the outputs saturate. Added to cross-entropy, as
   nnU-Net trains, it found the lesion, except with Adam at its default rate in three runs of four; at a third of the rate Adam
@@ -94,6 +95,10 @@ right 90% of the time? The chart gives the calibration error (ECE) as it is and 
 
 *Where do 8 runs disagree?* under a panel trains the same method from 8 other first weights and shades the map where their
 answers differ: a cheap picture of what the network does not know.
+
+The numbers in this README come from Python on a computer. The page runs the same code in the browser (Pyodide), where the
+last digits of floating-point maths can differ, and a training that is on a knife edge (Adam with batch 2, say) can then end
+differently. The claims above were checked over several seeds in both.
 
 The data set is by W. Wolberg, O. Mangasarian, N. Street and W. Street, from the
 [UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/17/breast+cancer+wisconsin+diagnostic)
@@ -243,7 +248,8 @@ function. Put it in `src/zto/lab/methods/` (and import it there) to have it in t
 The lab needs nothing beyond Python; the page ships with [three.js](https://threejs.org) (MIT). `scripts/build_site.py`
 builds a static version in which the same package runs inside the browser through WebAssembly, and
 `.github/workflows/demo.yml` publishes it as the [live demo](https://jacobchojnacki.github.io/search-lab/) on every push to `main`. The animations above are
-filmed from real runs by `scripts/film.py`. Tests: `uv pip install -e ".[test]" && uv run pytest`.
+filmed from real runs by `scripts/film.py`. Tests: `uv pip install -e ".[test]" && uv run pytest`; the page itself is tested in a real browser with
+`uv pip install -e ".[browser]" && uv run playwright install chromium && uv run pytest tests/test_browser.py`.
 
 ## Course code
 

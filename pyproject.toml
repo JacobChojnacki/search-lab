@@ -38,6 +38,7 @@ lint = [
     "pre-commit ~= 2.20",
 ]
 test = ["pytest"]
+browser = ["pytest", "playwright"]
 dev = ["zto[jupyter, lint, test]"]
 
 [project.scripts]

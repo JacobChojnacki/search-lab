@@ -84,8 +84,8 @@ function buildPanels() {
       el("p", { className: "note" }), el("p", { className: "picture" }),
       el("div", { className: "ptools" },
         el("details", {}, el("summary", { textContent: "Settings" }), el("div", { className: "knobs" })),
-        ...(REPLAY ? [] : [el("button", { className: "how", textContent: "How it works", title: "Its idea, and its rule as equations beside the Python", onclick: () => { guidePick = i; guide(); $("guide").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" }); } })]),
-        ...(REPLAY || K !== "network" ? [] : [el("button", { className: "how", textContent: "8 runs: where unsure?", title: "Train the same method from 8 other first weights and shade where their answers differ", onclick: () => ensemble(i) })])));
+        ...(REPLAY ? [] : [el("button", { className: "how guidebtn", title: "Its idea, and its rule as equations beside the Python", onclick: () => { guidePick = i; guide(); $("guide").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" }); } }, "How it works")]),
+        ...(REPLAY || K !== "network" ? [] : [el("button", { className: "how", title: "Train the same method from 8 other first weights and shade where their answers differ", onclick: () => ensemble(i) }, el("span", { className: "long", textContent: "8 runs: where unsure?" }), el("span", { className: "short", textContent: "8 runs" }))])));
     return card;
   }));
   for (let i = 0; i < many; i++) if (!REPLAY) knobs(i); else panel(i).querySelector("select").disabled = true;
@@ -95,7 +95,7 @@ async function ensemble(i) { // the same method from 8 first weights: where thei
   const s = S[K], R = s.runs[i], note = panel(i).querySelector(".note"); if (!R || !Engine.ready) return say("Wait until this run has finished and Python is ready.");
   const fields = [], spec = s.draft || s.spec;
   for (let seed = 1; seed <= 8; seed++) {
-    note.textContent = `Training run ${seed} of 8…`;
+    note.textContent = `Training run ${seed} of 8…`; note.classList.add("over");
     const r = await Engine.run({ op: "solve", problem: spec, method: s.methods[i], source: s.methods[i] === "own" ? s.code : undefined, budget: s.budget, seed: s.seed + seed, params: s.params[i] });
     const x = [...r.frames].reverse().find(f => f.x)?.x; if (x) fields.push(netField(s.P, x, 56));
     if (s.runs[i] !== R) return; // the panel changed meanwhile
@@ -233,7 +233,7 @@ function winner() { // the best valid result; between equals, the one that got t
 function figure(f, R, k) {
   if (K === "maze") { const near = R._near[k]; return near === 0 ? `Exit found, path ${f.b ?? ""}` : near == null ? "Exit not reached yet" : `${num(near)} steps left at best`; }
   if (f.b == null) return "Building the first solution";
-  if (K === "network") { const m = f.m || carriedM(R, k); return `Loss ${f.c >= 100 ? "far too high" : f.c < 1e-4 ? "below 0.0001" : +f.c.toPrecision(2)}${m ? `, held-out Dice ${m.dice}, recall ${Math.round(100 * m.recall)}%` : f.ok != null ? `, ${Math.round(100 * f.ok)}% right` : ""}`; }
+  if (K === "network") { const m = f.m || carriedM(R, k); return `Loss ${f.c >= 100 ? "far too high" : f.c < 1e-4 ? "below 0.0001" : +f.c.toPrecision(2)}${m ? `, held-out Dice ${m.dice}, ${m.of != null ? `found ${m.found} of ${m.of} positives` : `recall ${Math.round(100 * m.recall)}%`}` : f.ok != null ? `, ${Math.round(100 * f.ok)}% right` : ""}`; }
   if (K === "harvest") return `Best ${num(S[K].P.total - f.b)} of ${num(S[K].P.total)}`;
   return K === "tsp" || K === "flight" ? `Best ${f.b >= 100 ? num(f.b) : f.b.toFixed(1)}${K === "flight" ? " m" : ""}` : `Best ${f.b.toPrecision(3)}`;
 }
@@ -308,12 +308,12 @@ function reliability(live) { // confidence against share right, on the held-out 
   svg.setAttribute("aria-label", $("c2t").textContent);
   svg.append(sv("line", { x1: A.X(.5), y1: A.Y(.5), x2: A.X(1), y2: A.Y(1), stroke: "var(--soft)", "stroke-dasharray": "4 4" }));
   live.forEach(([R, i], n) => {
-    const m = [...R.frames].reverse().find(f => f.m)?.m; if (!m) return;
+    const m = [...R.frames].reverse().find(f => f.m?.temp != null)?.m || [...R.frames].reverse().find(f => f.m)?.m; if (!m) return;
     // a bin with only a few points says little: it is drawn, but small and not joined
     const pts = m.bins.filter(b => b[2]).map(b => [A.X(b[0]), A.Y(b[1]), b[2]]), c = `var(--m${i % 4})`, solid = pts.filter(p => p[2] >= 5);
     if (solid.length > 1) svg.append(sv("polyline", { points: solid.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" "), fill: "none", stroke: c, "stroke-width": 2, "stroke-opacity": .8 }));
     pts.forEach(p => svg.append(sv("circle", { cx: p[0], cy: p[1], r: 2 + Math.sqrt(p[2]) * .6, fill: c, "fill-opacity": p[2] >= 5 ? .7 : .25, stroke: "var(--bg)", "stroke-width": 1.5 })));
-    rows.push(el("li", {}, el("b", { textContent: LETTER[i], style: `color:var(--m${i % 4})` }), ` ${R.title}: ${m.ece} → ${m.eceT} after dividing by T = ${m.temp}`));
+    rows.push(el("li", {}, el("b", { textContent: LETTER[i], style: `color:var(--m${i % 4})` }), m.temp != null ? ` ${R.title}: ${m.ece} → ${m.eceT} after dividing by T = ${m.temp}` : ` ${R.title}: ${m.ece} (stopped early, no temperature fitted)`));
   });
   let key = svg.parentNode.querySelector(".ecekey"); if (!key) { key = el("ul", { className: "ecekey" }); svg.after(key); }
   key.replaceChildren(el("li", { className: "small", textContent: "Calibration error (ECE), as is → after temperature scaling:" }), ...rows);
@@ -706,7 +706,7 @@ document.fonts?.ready.then(redraw);
   }
   const hosted = document.querySelector("meta[name=engine]").content === "worker", get = async f => (await fetch(f)).json(), old = restore();
   const home = !location.hash && !old.tab; // a first visit starts at the three doors, before anything has loaded
-  if (home || location.hash === "#home") { document.body.classList.add("home"); $("home").hidden = false; }
+  if (home || location.hash === "#home") { document.body.classList.add("home"); $("home").hidden = false; if (!location.hash) history.replaceState(null, "", "#home"); }
   const started = Engine.start();
   status("Starting Python", "loading");
   if (hosted) catalog = await get("catalog.json"); else { await started; catalog = await Engine.ask({ op: "catalog" }); }
@@ -731,7 +731,7 @@ document.fonts?.ready.then(redraw);
   route.ready = true; document.body.classList.remove("booting");
   if (!Game.on || fromHash()) show(fromHash() || (KINDS[TAB[old.tab]] ? old.tab : reading ? "network" : "landscape"));
   if (reading) Tree.open(...location.hash.split("/").slice(1, 3));
-  if (home && !location.hash || location.hash === "#home") openHome();
+  if (location.hash === "#home") openHome();
   try { await started; status("Ready", "ready"); document.body.classList.remove("booting"); Game.ready(); if (solve.queued) solve(...solve.queued); }
   catch (e) { status("Playback only", "failed"); document.body.classList.remove("booting"); say(`The Python engine did not start (${e.message}). The recorded runs still play; to solve your own problems run “zto lab” from the repository.`); }
 })();
